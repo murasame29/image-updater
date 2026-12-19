@@ -411,3 +411,20 @@ func TestRetryable(t *testing.T) {
 	assert.True(t, errors.Is(wrapped, ErrNoDifference))
 	assert.False(t, IsRetryable(ErrNoDifference))
 }
+
+func TestMatchedRule_LocationRejectsEncodedSeparators(t *testing.T) {
+	t.Parallel()
+
+	rules, err := NewRuleSet([]Rule{{
+		ImagePattern: testRegistry + "/apps/$1",
+		ManifestURL:  "https://github.com/example-org/example-manifests/services/$1",
+	}})
+	require.NoError(t, err)
+
+	for _, repository := range []string{"apps/a%2Fb", "apps/%2e%2e", "apps/a%5Cb"} {
+		matched, err := rules.Match(testEvent(repository, "abcdef1"))
+		require.NoError(t, err)
+		_, err = matched.Location()
+		require.ErrorIs(t, err, ErrIncompleteRule, repository)
+	}
+}
