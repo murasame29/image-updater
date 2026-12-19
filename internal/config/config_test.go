@@ -153,3 +153,104 @@ func TestLogLevelToSlog(t *testing.T) {
 		})
 	}
 }
+
+// webhookOnly is the environment of a deployment that has no SQS queue.
+func webhookOnly() map[string]string {
+	env := map[string]string{
+		"CONFIG_PATH":            required["CONFIG_PATH"],
+		"GITHUB_APPLICATION_ID":  "1",
+		"GITHUB_INSTALLATION_ID": "2",
+		"GITHUB_USERNAME":        "image-updater",
+		"GITHUB_CRT_PATH":        required["GITHUB_CRT_PATH"],
+		"EVENT_SOURCES":          "webhook",
+		"WEBHOOK_SECRET":         "s3cret",
+	}
+
+	return env
+}
+
+func TestLoadDefaultsToSQS(t *testing.T) {
+	setEnv(t, required)
+
+	cfg, err := Load()
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{SourceSQS}, cfg.App.EventSources)
+	assert.Equal(t, GHCRAuthNone, cfg.GHCR.Auth)
+	assert.Equal(t, ":8080", cfg.Webhook.Addr)
+	assert.Equal(t, "/webhook/github", cfg.Webhook.Path)
+}
+
+func TestLoadWebhookOnlyNeedsNoQueue(t *testing.T) {
+	setEnv(t, webhookOnly())
+
+	cfg, err := Load()
+	require.NoError(t, err)
+
+	assert.True(t, cfg.App.HasSource(SourceWebhook))
+	assert.False(t, cfg.App.HasSource(SourceSQS))
+}
+
+func TestLoadBothSources(t *testing.T) {
+	setEnv(t, required)
+	setEnv(t, map[string]string{"EVENT_SOURCES": "sqs, Webhook", "WEBHOOK_SECRET": "s3cret"})
+
+	cfg, err := Load()
+	require.NoError(t, err)
+
+	assert.True(t, cfg.App.HasSource(SourceSQS))
+	assert.True(t, cfg.App.HasSource(SourceWebhook))
+}
+
+func TestLoadRejectsAWebhookWithoutASecret(t *testing.T) {
+	env := webhookOnly()
+	delete(env, "WEBHOOK_SECRET")
+	setEnv(t, env)
+
+	_, err := Load()
+	require.ErrorContains(t, err, "WEBHOOK_SECRET")
+}
+
+func TestLoadRequiresTheQueueOnlyForSQS(t *testing.T) {
+	env := webhookOnly()
+	env["EVENT_SOURCES"] = "sqs,webhook"
+	setEnv(t, env)
+
+	_, err := Load()
+	require.ErrorContains(t, err, "AWS_QUEUE_URI")
+}
+
+func TestLoadRejectsAnUnknownEventSource(t *testing.T) {
+	setEnv(t, required)
+	t.Setenv("EVENT_SOURCES", "kafka")
+
+	_, err := Load()
+	require.ErrorContains(t, err, "EVENT_SOURCES")
+}
+
+func TestLoadGHCRAuth(t *testing.T) {
+	setEnv(t, required)
+
+	t.Run("pat needs a token", func(t *testing.T) {
+		t.Setenv("GHCR_AUTH", "pat")
+
+		_, err := Load()
+		require.ErrorContains(t, err, "GHCR_TOKEN")
+	})
+
+	t.Run("pat with a token", func(t *testing.T) {
+		t.Setenv("GHCR_AUTH", "pat")
+		t.Setenv("GHCR_TOKEN", "ghp_x")
+
+		cfg, err := Load()
+		require.NoError(t, err)
+		assert.Equal(t, GHCRAuthPAT, cfg.GHCR.Auth)
+	})
+
+	t.Run("github app is not an option", func(t *testing.T) {
+		t.Setenv("GHCR_AUTH", "github-app")
+
+		_, err := Load()
+		require.ErrorContains(t, err, "GHCR_AUTH")
+	})
+}

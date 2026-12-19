@@ -37,6 +37,11 @@ github:
     key: private-key.pem
 
 settings:
+  # Transports that deliver push events. sqs reads an SQS queue (ECR through
+  # EventBridge, or GitHub webhooks forwarded to the queue). webhook receives
+  # GitHub registry_package webhooks over HTTP and needs no cloud resources.
+  eventSources:
+    - sqs
   logLevel: info
   # Whole seconds; interval may be zero and both values are capped at one day.
   intervalSeconds: 10
@@ -44,6 +49,38 @@ settings:
   shutdownTimeoutSeconds: 30
   imageLabelAnnotationEnabled: false
   imageManifestIndent: 2
+
+# Used when settings.eventSources contains webhook.
+webhook:
+  port: 8080
+  path: /webhook/github
+  queueSize: 100
+  # The secret entered in the GitHub webhook settings.
+  secretKeyRef:
+    name: ""
+    key: webhook-secret
+  service:
+    type: ClusterIP
+    port: 80
+    annotations: {}
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    host: ""
+    tls: []
+
+# How ghcr.io images are read when labels are annotated. GHCR does not accept
+# GitHub App installation tokens, so a private package needs a classic personal
+# access token with read:packages.
+ghcr:
+  # none reads public packages anonymously; pat uses the token below.
+  auth: none
+  # Defaults to github.username.
+  username: ""
+  tokenSecretKeyRef:
+    name: ""
+    key: token
 
 serviceAccount:
   create: true

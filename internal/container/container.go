@@ -17,13 +17,16 @@ import (
 
 	application "github.com/murasame29/image-updater/internal/application/updater"
 	"github.com/murasame29/image-updater/internal/config"
+	"github.com/murasame29/image-updater/internal/infrastructure/eventsource"
 	githost "github.com/murasame29/image-updater/internal/infrastructure/githost/github"
 	"github.com/murasame29/image-updater/internal/infrastructure/manifest/kustomize"
 	sqssource "github.com/murasame29/image-updater/internal/infrastructure/queue/sqs"
 	"github.com/murasame29/image-updater/internal/infrastructure/registry"
 	ecradapter "github.com/murasame29/image-updater/internal/infrastructure/registry/ecr"
+	ghcradapter "github.com/murasame29/image-updater/internal/infrastructure/registry/ghcr"
 	"github.com/murasame29/image-updater/internal/infrastructure/registry/oci"
 	"github.com/murasame29/image-updater/internal/infrastructure/ruleset"
+	"github.com/murasame29/image-updater/internal/infrastructure/webhook"
 	"github.com/murasame29/image-updater/internal/model"
 	"github.com/murasame29/image-updater/pkg/lifecycle"
 )
@@ -106,12 +109,27 @@ func provideMessageRenderer(file ruleset.FileConfig) (*application.MessageRender
 // provideMetadataResolver registers one resolver per supported registry.
 //
 // Reading the metadata is the OCI distribution API, which every registry serves,
-// so a new registry only brings its own authentication: build an oci.Client with
-// that authenticator and add it to the map.
-func provideMetadataResolver(awsCfg aws.Config) model.MetadataResolver {
-	return registry.NewRouter(map[model.RegistryKind]model.MetadataResolver{
-		ecradapter.Kind: oci.NewClient(ecradapter.NewAuthenticator(ecr.NewFromConfig(awsCfg))),
-	})
+// so a registry only brings its own authentication. ECR is registered only when
+// the SQS source is on, because its events arrive through EventBridge and SQS.
+func provideMetadataResolver(cfg config.Config, awsCfg aws.Config) model.MetadataResolver {
+	username := cfg.GHCR.Username
+	if username == "" {
+		username = cfg.GitHub.Username
+	}
+
+	token := ""
+	if cfg.GHCR.Auth == config.GHCRAuthPAT {
+		token = cfg.GHCR.Token
+	}
+
+	resolvers := map[model.RegistryKind]model.MetadataResolver{
+		ghcradapter.Kind: oci.NewClient(ghcradapter.NewAuthenticator(username, token)),
+	}
+	if cfg.App.HasSource(config.SourceSQS) {
+		resolvers[ecradapter.Kind] = oci.NewClient(ecradapter.NewAuthenticator(ecr.NewFromConfig(awsCfg)))
+	}
+
+	return registry.NewRouter(resolvers)
 }
 
 func provideKustomizePatcher(cfg config.Config) kustomize.Patcher {
@@ -138,22 +156,47 @@ func provideManifestRepository(cfg config.Config) (model.ManifestRepository, err
 	})
 }
 
-// provideEventDecoder picks the payload schema the event source carries. Pairing
-// a different decoder with the same source is how another registry starts
-// feeding the updater.
+// provideEventDecoder lets one queue carry the events of every registry: the
+// GHCR decoder is strict about its schema and the ECR decoder takes the rest.
 func provideEventDecoder() model.EventDecoder {
-	return ecradapter.Decoder{}
+	return registry.DecoderChain{ghcradapter.Decoder{}, ecradapter.Decoder{}}
 }
 
+// provideEventSource builds the transports EVENT_SOURCES names. The webhook
+// carries GHCR events only, so it does not need the chain.
 func provideEventSource(cfg config.Config, awsCfg aws.Config, decoder model.EventDecoder) (model.EventSource, error) {
-	return sqssource.NewSource(awssqs.NewFromConfig(awsCfg), decoder, sqssource.Config{
-		QueueURL:          cfg.AWS.QueueURL,
-		MaxMessages:       cfg.AWS.MaxMessages,
-		VisibilityTimeout: cfg.AWS.VisibilityTimeout,
-		WaitTime:          cfg.AWS.WaitTime,
-		Concurrency:       cfg.App.Concurrency,
-		PollInterval:      cfg.App.PollInterval,
-	})
+	var sources eventsource.Multi
+
+	if cfg.App.HasSource(config.SourceSQS) {
+		source, err := sqssource.NewSource(awssqs.NewFromConfig(awsCfg), decoder, sqssource.Config{
+			QueueURL:          cfg.AWS.QueueURL,
+			MaxMessages:       cfg.AWS.MaxMessages,
+			VisibilityTimeout: cfg.AWS.VisibilityTimeout,
+			WaitTime:          cfg.AWS.WaitTime,
+			Concurrency:       cfg.App.Concurrency,
+			PollInterval:      cfg.App.PollInterval,
+		})
+		if err != nil {
+			return nil, err
+		}
+		sources = append(sources, source)
+	}
+
+	if cfg.App.HasSource(config.SourceWebhook) {
+		source, err := webhook.NewSource(ghcradapter.Decoder{}, webhook.Config{
+			Addr:      cfg.Webhook.Addr,
+			Path:      cfg.Webhook.Path,
+			Secret:    cfg.Webhook.Secret,
+			QueueSize: cfg.Webhook.QueueSize,
+			Workers:   cfg.App.Concurrency,
+		})
+		if err != nil {
+			return nil, err
+		}
+		sources = append(sources, source)
+	}
+
+	return sources, nil
 }
 
 func provideService(

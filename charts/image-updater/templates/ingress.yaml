@@ -1,0 +1,31 @@
+{{- if and .Values.webhook.ingress.enabled (has "webhook" (.Values.settings.eventSources | default (list "sqs"))) }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "image-updater.fullname" . | quote }}
+  labels:
+    {{- include "image-updater.labels" . | nindent 4 }}
+  {{- with .Values.webhook.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.webhook.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.webhook.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ required "webhook.ingress.host is required when the ingress is enabled" .Values.webhook.ingress.host | quote }}
+      http:
+        paths:
+          - path: {{ .Values.webhook.path | quote }}
+            pathType: Exact
+            backend:
+              service:
+                name: {{ include "image-updater.fullname" . | quote }}
+                port:
+                  name: webhook
+{{- end }}

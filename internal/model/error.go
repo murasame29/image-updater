@@ -10,6 +10,11 @@ var (
 	// The delivery is acknowledged without any further work.
 	ErrEventIgnored = errors.New("event ignored")
 
+	// ErrPayloadNotRecognized means a decoder does not know the payload schema at
+	// all, as opposed to ErrEventIgnored where it knows the schema and the event
+	// is not worth acting on. A decoder chain moves on to the next decoder.
+	ErrPayloadNotRecognized = errors.New("payload not recognized")
+
 	// ErrNoMatchingRule means no rule of the rule set covers the pushed image.
 	ErrNoMatchingRule = errors.New("no matching rule")
 

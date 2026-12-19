@@ -33,7 +33,15 @@ Examples:
 | Environment variable | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `CONFIG_PATH` | path | Yes | - | Path to `config.yaml` |
-| `AWS_QUEUE_URI` | string | Yes | - | URL of the SQS queue receiving push events |
+| `EVENT_SOURCES` | `sqs` / `webhook` (comma separated) | No | `sqs` | Transports that deliver push events. Both can run at once |
+| `AWS_QUEUE_URI` | string | When `sqs` is enabled | - | URL of the SQS queue receiving push events |
+| `WEBHOOK_SECRET` | string | When `webhook` is enabled | - | Secret the GitHub webhook is signed with |
+| `WEBHOOK_ADDR` | string | No | `:8080` | Listen address of the webhook server |
+| `WEBHOOK_PATH` | string | No | `/webhook/github` | URL path GitHub posts to |
+| `WEBHOOK_QUEUE_SIZE` | int | No | `100` | Accepted events that may wait for a worker. A full queue answers `503` |
+| `GHCR_AUTH` | `none` / `pat` | No | `none` | How `ghcr.io` is read for label annotations. `none` reads public packages anonymously |
+| `GHCR_TOKEN` | string | When `GHCR_AUTH=pat` | - | Classic personal access token with `read:packages` |
+| `GHCR_USERNAME` | string | No | `GITHUB_USERNAME` | Account of the token. Any value works for a personal access token |
 | `GITHUB_APPLICATION_ID` | int64 | Yes | - | GitHub App ID |
 | `GITHUB_INSTALLATION_ID` | int64 | Yes | - | GitHub App installation ID |
 | `GITHUB_USERNAME` | string | Yes | - | Git username used for commits and pushes |
@@ -53,6 +61,35 @@ Examples:
 
 The process rejects missing required values and out-of-range values at startup. AWS credentials follow the
 standard AWS SDK provider chain, including environment variables, IRSA, and instance profiles.
+
+## GHCR (GitHub Container Registry)
+
+Images in `ghcr.io` are supported through the GitHub `registry_package` webhook. Write the rule with
+`registryURI: ghcr.io/<owner>/<name>` (captures and wildcards work as for any registry).
+
+There are two ways to deliver the webhook. They can be used together.
+
+1. **Direct webhook (`EVENT_SOURCES=webhook`).** No cloud resources are needed. The server verifies
+   `X-Hub-Signature-256`, answers `202` and runs the update in the background.
+   1. Create a webhook in the repository, organization or GitHub App that owns the package. Set the
+      payload URL to `https://<host>/webhook/github`, the content type to `application/json`, the secret to
+      `WEBHOOK_SECRET` and the event to **Packages** (`registry_package`). A GitHub App needs the
+      `Packages: read` permission.
+   2. Expose the port (`WEBHOOK_ADDR`) to GitHub. The Helm chart provides a `Service` and an optional `Ingress`.
+   3. `GET /healthz` returns `200` for probes.
+   The in-memory queue is not durable. An event that is waiting when the process stops, or that still
+   fails after three attempts, is lost. Use SQS when no event may be lost.
+2. **Through SQS (`EVENT_SOURCES=sqs`).** Forward the webhook body unchanged to the queue, for example with
+   API Gateway and Lambda, and verify the signature in the forwarder. The queue can hold ECR events and
+   GHCR events together. The SQS source does not verify signatures, so restrict who can send to the queue.
+
+### Reading GHCR metadata
+
+The registry is read only when `IMAGE_LABEL_ANNOTATION_ENABLED=true`. `GHCR_AUTH=none` works for public
+packages. For a private package set `GHCR_AUTH=pat` and `GHCR_TOKEN` to a classic personal access token
+with `read:packages`. GitHub App installation tokens are not accepted by `ghcr.io`
+([discussion](https://github.com/orgs/community/discussions/171423)), so they cannot be used here. The
+GitHub App is still used for the git operations.
 
 ## `config.yaml`
 
