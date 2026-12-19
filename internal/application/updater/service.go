@@ -41,6 +41,7 @@ type Service struct {
 	directories model.ManifestDirectoryResolver
 	patcher     model.ManifestPatcher
 	messages    *MessageRenderer
+	digests     model.DigestResolver
 
 	// annotateFromLabels turns the label driven annotation on. It is off by
 	// default because it needs the build pipeline to attach the labels and read
@@ -59,6 +60,12 @@ type Option func(*Service)
 // for metadata and the pull request carries only the tag change.
 func WithImageLabelAnnotation(enabled bool) Option {
 	return func(s *Service) { s.annotateFromLabels = enabled }
+}
+
+// WithDigestResolver makes the service confirm with the registry that the pushed
+// tag points at the digest the event reports before any change is made.
+func WithDigestResolver(resolver model.DigestResolver) Option {
+	return func(s *Service) { s.digests = resolver }
 }
 
 var _ model.EventHandler = (*Service)(nil)
@@ -122,7 +129,32 @@ func (s *Service) Handle(ctx context.Context, event model.ImagePushEvent) error 
 		return err
 	}
 
+	if err := s.verifyEvent(ctx, event); err != nil {
+		return err
+	}
+
 	return s.apply(ctx, target)
+}
+
+// verifyEvent checks the event against the registry, so a message forged on the
+// queue cannot open a pull request for an image that was never pushed.
+func (s *Service) verifyEvent(ctx context.Context, event model.ImagePushEvent) error {
+	if s.digests == nil {
+		return nil
+	}
+
+	actual, err := s.digests.ResolveDigest(ctx, event.Reference())
+	if err != nil {
+		if errors.Is(err, model.ErrImageNotVerified) {
+			return err
+		}
+		return model.Retryable(fmt.Errorf("verify %s against the registry: %w", event.Reference(), err))
+	}
+	if actual != event.Digest {
+		return fmt.Errorf("%w: %s points at %s, the event reports %s", model.ErrImageNotVerified, event.Reference(), actual, event.Digest)
+	}
+
+	return nil
 }
 
 // eventPlan contains every manifest repository affected by one image push.
@@ -329,6 +361,9 @@ func (s *Service) applyRepository(
 	// The branch is created before the manifests are edited: go-git refuses to
 	// switch branches with a dirty working copy.
 	if err := checkout.CreateBranch(ctx, target.branch); err != nil {
+		if errors.Is(err, model.ErrInvalidBranch) {
+			return err
+		}
 		return model.Retryable(fmt.Errorf("create update branch: %w", err))
 	}
 
@@ -388,7 +423,7 @@ func (s *Service) applyRepository(
 		)
 	}
 
-	url, err := s.manifests.CreatePullRequest(ctx, target.pullRequest(labels, messages))
+	url, err := s.manifests.CreatePullRequest(ctx, target.pullRequest(messages))
 	if err != nil {
 		wrapped := fmt.Errorf("create pull request: %w", err)
 		if errors.Is(err, model.ErrInvalidPullRequest) {
@@ -504,7 +539,7 @@ func (s *Service) imageLabels(ctx context.Context, event model.ImagePushEvent) m
 func (t manifestTarget) update(event model.ImagePushEvent, labels model.ImageLabels) model.ImageUpdate {
 	image := event.Reference().Name()
 
-	update := model.ImageUpdate{Image: image, NewTag: event.Tag}
+	update := model.ImageUpdate{Image: image, NewTag: event.Tag, NewDigest: event.Digest}
 	if t.writesImageManifest {
 		manifest := model.NewImageManifest(image, labels)
 		update.Manifest = &manifest
@@ -513,22 +548,13 @@ func (t manifestTarget) update(event model.ImagePushEvent, labels model.ImageLab
 	return update
 }
 
-func (p repositoryPlan) pullRequest(labels model.ImageLabels, messages renderedMessages) model.PullRequest {
-	// The build actor is the person whose push produced the image, so they are
-	// the one who should look at the update.
-	var actors []string
-	if labels.BuildActor != "" {
-		actors = []string{labels.BuildActor}
-	}
-
+func (p repositoryPlan) pullRequest(messages renderedMessages) model.PullRequest {
 	return model.PullRequest{
 		Owner:      p.location.Owner,
 		Repository: p.location.Repository,
 		Head:       p.branch,
 		Title:      messages.pullRequestTitle,
 		Body:       messages.pullRequestBody,
-		Assignees:  actors,
-		Reviewers:  actors,
 	}
 }
 
@@ -559,7 +585,7 @@ func repositoryBranchName(event model.ImagePushEvent, env string, target reposit
 	}
 
 	identity := make([]string, 0, 4+len(target.targets)*2)
-	identity = append(identity, event.Host, event.Repository, manifestRepositoryKey(target.location), event.Tag)
+	identity = append(identity, event.Host, event.Repository, manifestRepositoryKey(target.location), event.Tag, event.Digest)
 	for _, manifest := range target.targets {
 		identity = append(identity, manifest.location.Dir, manifest.env)
 	}
@@ -597,6 +623,7 @@ func branchName(event model.ImagePushEvent, env string, location model.ManifestL
 		location.Dir,
 		env,
 		event.Tag,
+		event.Digest,
 	}, "\x00")
 	digest := sha256.Sum256([]byte(identity))
 
@@ -609,17 +636,31 @@ func branchName(event model.ImagePushEvent, env string, location model.ManifestL
 }
 
 // validateBranch rejects a name git would not accept as a ref, which would
-// otherwise fail on every redelivery of the same event.
+// otherwise fail on every redelivery of the same event. It follows the rules of
+// git check-ref-format for a branch name.
 func validateBranch(branch string) error {
+	invalid := fmt.Errorf("the branch name %q is not a valid git ref", branch)
+
 	switch {
-	case branch == "":
-		return errors.New("the branch name is empty")
-	case strings.Contains(branch, ".."), strings.HasSuffix(branch, "."):
-		return fmt.Errorf("the branch name %q is not a valid git ref", branch)
-	case strings.HasPrefix(branch, "-"), strings.HasSuffix(branch, ".lock"):
-		return fmt.Errorf("the branch name %q is not a valid git ref", branch)
-	case strings.ContainsAny(branch, invalidBranchCharacters):
-		return fmt.Errorf("the branch name %q is not a valid git ref", branch)
+	case branch == "", branch == "@":
+		return errors.New("the branch name is empty or reserved")
+	case strings.Contains(branch, ".."), strings.Contains(branch, "@{"), strings.Contains(branch, "//"):
+		return invalid
+	case strings.HasPrefix(branch, "-"), strings.HasPrefix(branch, "/"), strings.HasSuffix(branch, "/"):
+		return invalid
+	case strings.HasSuffix(branch, "."), strings.ContainsAny(branch, invalidBranchCharacters):
+		return invalid
+	}
+
+	for _, char := range branch {
+		if char < 0x20 {
+			return invalid
+		}
+	}
+	for _, component := range strings.Split(branch, "/") {
+		if strings.HasPrefix(component, ".") || strings.HasSuffix(component, ".lock") {
+			return invalid
+		}
 	}
 
 	return nil

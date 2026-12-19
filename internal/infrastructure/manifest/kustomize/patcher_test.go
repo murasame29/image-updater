@@ -158,7 +158,7 @@ func TestReplaceTag(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := replaceTag(tt.images, tt.image, tt.newTag)
+			got, err := replaceTag(tt.images, tt.image, tt.newTag, "")
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				return
@@ -176,10 +176,12 @@ func TestChangedNewTags(t *testing.T) {
 	require.NoError(t, err)
 
 	original := doc.Images()
-	updated, err := replaceTag(original, testImage, "bob.9999999999999999999999999999999999999999")
+	updated, err := replaceTag(original, testImage, "bob.9999999999999999999999999999999999999999", "")
 	require.NoError(t, err)
 
-	assert.Equal(t, map[int]string{1: "bob.9999999999999999999999999999999999999999"}, changedNewTags(original, updated))
+	changed := changedImages(original, updated)
+	require.Len(t, changed, 1)
+	assert.Equal(t, "bob.9999999999999999999999999999999999999999", changed[1].NewTag)
 }
 
 func TestChangedNewTagsIsEmptyWhenNothingMoves(t *testing.T) {
@@ -189,10 +191,10 @@ func TestChangedNewTagsIsEmptyWhenNothingMoves(t *testing.T) {
 	require.NoError(t, err)
 
 	original := doc.Images()
-	updated, err := replaceTag(original, testImage, "alice.790bf3ee04b441a96fb3d1860aea91fa09b72747")
+	updated, err := replaceTag(original, testImage, "alice.790bf3ee04b441a96fb3d1860aea91fa09b72747", "")
 	require.NoError(t, err)
 
-	assert.Empty(t, changedNewTags(original, updated))
+	assert.Empty(t, changedImages(original, updated))
 }
 
 func TestPatcher_Patch(t *testing.T) {
@@ -471,4 +473,19 @@ func TestPatcher_PatchKeepsTheFileMode(t *testing.T) {
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+}
+
+func TestReplaceTagSameTagNewDigestIsAChange(t *testing.T) {
+	t.Parallel()
+
+	oldDigest := "sha256:" + strings.Repeat("a", 64)
+	newDigest := "sha256:" + strings.Repeat("b", 64)
+	original := []types.Image{{Name: testImage, NewTag: "v1", Digest: oldDigest}}
+
+	updated, err := replaceTag(original, testImage, "v1", newDigest)
+	require.NoError(t, err)
+
+	changed := changedImages(original, updated)
+	require.Len(t, changed, 1)
+	assert.Equal(t, newDigest, changed[0].Digest)
 }

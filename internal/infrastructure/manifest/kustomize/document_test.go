@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/kustomize/api/types"
 
 	"github.com/murasame29/image-updater/internal/model"
 )
@@ -155,7 +156,7 @@ func TestDocumentSetNewTags(t *testing.T) {
 
 			doc, err := parse([]byte(tt.source))
 			require.NoError(t, err)
-			require.NoError(t, doc.setNewTags(tt.tags))
+			require.NoError(t, doc.setImageFields(tagImages(tt.tags)))
 
 			got := string(doc.bytes())
 			for _, want := range tt.contains {
@@ -234,4 +235,25 @@ func TestDocumentUpsertImageManifestMergesEntries(t *testing.T) {
 	assert.Equal(t, "3333", manifestDocument.Images[0].GitSHA)
 	assert.Equal(t, sidecar, manifestDocument.Images[1].Image)
 	assert.Equal(t, "2222", manifestDocument.Images[1].GitSHA)
+}
+
+func tagImages(tags map[int]string) map[int]types.Image {
+	images := make(map[int]types.Image, len(tags))
+	for index, tag := range tags {
+		images[index] = types.Image{NewTag: tag}
+	}
+	return images
+}
+
+func TestDocument_SetImageFieldsWritesDigest(t *testing.T) {
+	t.Parallel()
+
+	digest := "sha256:" + strings.Repeat("a", 64)
+	doc, err := parse([]byte("kind: Kustomization\nimages:\n  - name: nginx\n    newTag: \"1.20\"\n"))
+	require.NoError(t, err)
+	require.NoError(t, doc.setImageFields(map[int]types.Image{0: {NewTag: "1.21", Digest: digest}}))
+
+	got := string(doc.bytes())
+	assert.Contains(t, got, "    newTag: \"1.21\"\n")
+	assert.Contains(t, got, "    digest: \""+digest+"\"\n")
 }

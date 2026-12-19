@@ -23,7 +23,10 @@ type Router struct {
 	resolvers map[model.RegistryKind]model.MetadataResolver
 }
 
-var _ model.MetadataResolver = (*Router)(nil)
+var (
+	_ model.MetadataResolver = (*Router)(nil)
+	_ model.DigestResolver   = (*Router)(nil)
+)
 
 // NewRouter builds a router over resolvers keyed by registry kind.
 func NewRouter(resolvers map[model.RegistryKind]model.MetadataResolver) *Router {
@@ -47,4 +50,20 @@ func (r *Router) Resolve(ctx context.Context, ref model.ImageReference) (model.I
 	}
 
 	return resolver.Resolve(ctx, ref)
+}
+
+// ResolveDigest hands ref to the resolver of its kind, which must also read
+// digests.
+func (r *Router) ResolveDigest(ctx context.Context, ref model.ImageReference) (string, error) {
+	resolver, ok := r.resolvers[ref.Kind]
+	if !ok {
+		return "", fmt.Errorf("%w: %q", ErrUnsupportedRegistry, ref.Kind)
+	}
+
+	digests, ok := resolver.(model.DigestResolver)
+	if !ok {
+		return "", fmt.Errorf("%w: %q cannot resolve digests", ErrUnsupportedRegistry, ref.Kind)
+	}
+
+	return digests.ResolveDigest(ctx, ref)
 }

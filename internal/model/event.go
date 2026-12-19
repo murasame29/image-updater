@@ -20,8 +20,8 @@ type ImagePushEvent struct {
 	Repository string
 	// Tag is the tag that was pushed.
 	Tag string
-	// Digest is the manifest digest of the pushed image. May be empty when the
-	// provider does not report it.
+	// Digest is the manifest digest of the pushed image. Registry adapters must
+	// reject events that do not carry one.
 	Digest string
 	// OccurredAt is when the registry recorded the push. May be the zero time.
 	OccurredAt time.Time

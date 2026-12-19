@@ -9,6 +9,7 @@ package ecr
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -27,6 +28,8 @@ const (
 	// than aws (GovCloud, China) use a different suffix and are not supported.
 	hostFormat = "%s.dkr.ecr.%s.amazonaws.com"
 )
+
+var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // pushEvent is the EventBridge payload of an "ECR Image Action" push and of an
 // "ECR Replication Action". Both carry the same detail fields that matter here;
@@ -85,6 +88,11 @@ func (Decoder) Decode(payload []byte) (model.ImagePushEvent, error) {
 		return model.ImagePushEvent{}, fmt.Errorf("the ECR event carries no account or region")
 	}
 
+	digest := strings.TrimSpace(raw.Detail.ImageDigest)
+	if !digestPattern.MatchString(digest) {
+		return model.ImagePushEvent{}, fmt.Errorf("the ECR event carries no valid image digest")
+	}
+
 	// A malformed timestamp is not worth dropping the event over; the field is
 	// only used for logging.
 	occurredAt, _ := time.Parse(time.RFC3339, raw.Time)
@@ -94,7 +102,7 @@ func (Decoder) Decode(payload []byte) (model.ImagePushEvent, error) {
 		Host:       Host(raw.Account, raw.Region),
 		Repository: repository,
 		Tag:        tag,
-		Digest:     raw.Detail.ImageDigest,
+		Digest:     digest,
 		OccurredAt: occurredAt,
 	}, nil
 }

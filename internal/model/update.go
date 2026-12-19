@@ -6,6 +6,9 @@ type ImageUpdate struct {
 	Image string
 	// NewTag is the tag to write.
 	NewTag string
+	// NewDigest, when set, is written next to the tag so the manifest pins the
+	// reviewed bytes rather than a mutable tag.
+	NewDigest string
 	// Manifest, when set, is upserted into the well-known image manifest
 	// comment block. A nil value leaves the block alone.
 	Manifest *ImageManifest

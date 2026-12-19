@@ -165,9 +165,12 @@ func provideService(
 	patcher model.ManifestPatcher,
 	messages *application.MessageRenderer,
 ) (*application.Service, error) {
-	return application.NewService(rules, resolver, manifests, directories, patcher, messages,
-		application.WithImageLabelAnnotation(cfg.App.ImageLabelAnnotation),
-	)
+	opts := []application.Option{application.WithImageLabelAnnotation(cfg.App.ImageLabelAnnotation)}
+	if digests, ok := resolver.(model.DigestResolver); ok {
+		opts = append(opts, application.WithDigestResolver(digests))
+	}
+
+	return application.NewService(rules, resolver, manifests, directories, patcher, messages, opts...)
 }
 
 func provideEventHandler(service *application.Service) model.EventHandler {
