@@ -1,0 +1,21 @@
+{{- if has "webhook" (.Values.settings.eventSources | default (list "sqs")) }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "image-updater.fullname" . | quote }}
+  labels:
+    {{- include "image-updater.labels" . | nindent 4 }}
+  {{- with .Values.webhook.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.webhook.service.type }}
+  ports:
+    - name: webhook
+      port: {{ .Values.webhook.service.port }}
+      targetPort: webhook
+      protocol: TCP
+  selector:
+    {{- include "image-updater.selectorLabels" . | nindent 4 }}
+{{- end }}

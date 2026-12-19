@@ -46,6 +46,14 @@ jobs:
       - name: Lint chart
         run: helm lint charts/image-updater --strict --values charts/image-updater/ci/test-values.yaml
 
+      - name: Lint and render the webhook configuration
+        run: |
+          helm lint charts/image-updater --strict --values charts/image-updater/ci/webhook-values.yaml
+          helm template image-updater charts/image-updater --values charts/image-updater/ci/webhook-values.yaml > "${RUNNER_TEMP}/webhook.yaml"
+          grep --fixed-strings --quiet 'kind: Service' "${RUNNER_TEMP}/webhook.yaml"
+          grep --fixed-strings --quiet 'kind: Ingress' "${RUNNER_TEMP}/webhook.yaml"
+          ! grep --fixed-strings --quiet 'AWS_QUEUE_URI' "${RUNNER_TEMP}/webhook.yaml"
+
       - name: Render inline configuration
         run: >-
           helm template image-updater charts/image-updater

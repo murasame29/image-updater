@@ -33,7 +33,15 @@ PR messageは`config.yaml`で設定する。
 | 環境変数 | 型 | 必須 | 既定値 | 説明 |
 | --- | --- | --- | --- | --- |
 | `CONFIG_PATH` | path | Yes | - | `config.yaml`のpath |
-| `AWS_QUEUE_URI` | string | Yes | - | push eventが届くSQS queue URL |
+| `EVENT_SOURCES` | `sqs` / `webhook`（カンマ区切り） | No | `sqs` | push eventを受け取る経路。両方を同時に有効にできる |
+| `AWS_QUEUE_URI` | string | `sqs`有効時 | - | push eventが届くSQS queue URL |
+| `WEBHOOK_SECRET` | string | `webhook`有効時 | - | GitHub webhookの署名に使うsecret |
+| `WEBHOOK_ADDR` | string | No | `:8080` | webhook serverのlisten address |
+| `WEBHOOK_PATH` | string | No | `/webhook/github` | GitHubがPOSTするURL path |
+| `WEBHOOK_QUEUE_SIZE` | int | No | `100` | worker待ちのeventの上限。満杯なら`503`を返す |
+| `GHCR_AUTH` | `none` / `pat` | No | `none` | label注釈で`ghcr.io`を読む方法。`none`はpublic packageを匿名で読む |
+| `GHCR_TOKEN` | string | `GHCR_AUTH=pat`時 | - | `read:packages`を持つclassic personal access token |
+| `GHCR_USERNAME` | string | No | `GITHUB_USERNAME` | tokenのaccount。personal access tokenでは任意の値でよい |
 | `GITHUB_APPLICATION_ID` | int64 | Yes | - | GitHub App ID |
 | `GITHUB_INSTALLATION_ID` | int64 | Yes | - | GitHub App installation ID |
 | `GITHUB_USERNAME` | string | Yes | - | commitとpushに使うGit username |
@@ -53,6 +61,34 @@ PR messageは`config.yaml`で設定する。
 
 必須値の欠落や範囲外の値は起動時にrejectする。AWS credentialはSDKの標準解決順
 （環境変数、IRSA、instance profileなど）に従う。
+
+## GHCR（GitHub Container Registry）
+
+`ghcr.io`のimageはGitHubの`registry_package` webhookで対応する。ruleは
+`registryURI: ghcr.io/<owner>/<name>`と書く（captureとwildcardは他のregistryと同じ）。
+
+webhookの届け方は2つあり、同時に使える。
+
+1. **直接webhook（`EVENT_SOURCES=webhook`）**: cloud resourceが要らない。serverは`X-Hub-Signature-256`を
+   検証し、`202`を返してから更新をbackgroundで実行する。
+   1. packageを持つrepository、organization、またはGitHub Appにwebhookを作る。payload URLは
+      `https://<host>/webhook/github`、content typeは`application/json`、secretは`WEBHOOK_SECRET`、
+      eventは**Packages**（`registry_package`）にする。GitHub Appには`Packages: read`権限が要る。
+   2. portを（`WEBHOOK_ADDR`）GitHubから届くように公開する。Helm chartは`Service`と任意の`Ingress`を持つ。
+   3. `GET /healthz`はprobe用に`200`を返す。
+   memory上のqueueは永続化されない。待機中にprocessが止まったeventや、3回試しても失敗するeventは失われる。
+   eventを失えない場合はSQSを使う。
+2. **SQS経由（`EVENT_SOURCES=sqs`）**: webhookのbodyをそのままqueueへ転送する（例: API GatewayとLambda）。
+   署名検証は転送側で行う。1つのqueueにECR eventとGHCR eventを混在させられる。SQS sourceは署名を検証しないため、
+   queueへ送れる主体を制限する。
+
+### GHCRのmetadata取得
+
+registryを読むのは`IMAGE_LABEL_ANNOTATION_ENABLED=true`のときだけ。public packageは`GHCR_AUTH=none`で読める。
+private packageは`GHCR_AUTH=pat`にして、`GHCR_TOKEN`へ`read:packages`を持つclassic personal access tokenを
+設定する。GitHub Appのinstallation tokenは`ghcr.io`が受け付けない
+（[discussion](https://github.com/orgs/community/discussions/171423)）ため使えない。git操作には従来どおり
+GitHub Appを使う。
 
 ## `config.yaml`
 

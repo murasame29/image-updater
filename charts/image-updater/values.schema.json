@@ -179,8 +179,8 @@
       "additionalProperties": false,
       "required": ["region", "queueURI", "queueWaitTime", "queueVisibilityTimeout", "queueMaxMessages"],
       "properties": {
-        "region": {"type": "string", "minLength": 1},
-        "queueURI": {"type": "string", "minLength": 1},
+        "region": {"type": "string"},
+        "queueURI": {"type": "string"},
         "queueWaitTime": {"type": "integer", "minimum": 1, "maximum": 20},
         "queueVisibilityTimeout": {"type": "integer", "minimum": 1, "maximum": 43200},
         "queueMaxMessages": {"type": "integer", "minimum": 1, "maximum": 10}
@@ -212,12 +212,71 @@
       "additionalProperties": false,
       "required": ["logLevel", "intervalSeconds", "concurrency", "shutdownTimeoutSeconds", "imageLabelAnnotationEnabled", "imageManifestIndent"],
       "properties": {
+        "eventSources": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "enum": ["sqs", "webhook"]}
+        },
         "logLevel": {"type": "string", "enum": ["debug", "info", "warn", "error"]},
         "intervalSeconds": {"type": "integer", "minimum": 0, "maximum": 86400},
         "concurrency": {"type": "integer", "minimum": 1, "maximum": 10},
         "shutdownTimeoutSeconds": {"type": "integer", "minimum": 1, "maximum": 86400},
         "imageLabelAnnotationEnabled": {"type": "boolean"},
         "imageManifestIndent": {"type": "integer", "minimum": 1, "maximum": 8}
+      }
+    },
+    "webhook": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "path": {"type": "string", "pattern": "^/"},
+        "queueSize": {"type": "integer", "minimum": 1},
+        "secretKeyRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {"$ref": "#/definitions/optionalKubernetesName"},
+            "key": {"type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[A-Za-z0-9._-]+$"}
+          }
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {"type": "string", "enum": ["ClusterIP", "NodePort", "LoadBalancer"]},
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+            "annotations": {"type": "object", "additionalProperties": {"type": "string"}}
+          }
+        },
+        "ingress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "className": {"type": "string"},
+            "annotations": {"type": "object", "additionalProperties": {"type": "string"}},
+            "host": {"type": "string"},
+            "tls": {"type": "array", "items": {"type": "object", "additionalProperties": true}}
+          }
+        }
+      }
+    },
+    "ghcr": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "auth": {"type": "string", "enum": ["none", "pat"]},
+        "username": {"type": "string"},
+        "tokenSecretKeyRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {"$ref": "#/definitions/optionalKubernetesName"},
+            "key": {"type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[A-Za-z0-9._-]+$"}
+          }
+        }
       }
     },
     "serviceAccount": {

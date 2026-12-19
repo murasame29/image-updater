@@ -1,0 +1,33 @@
+config:
+  inline:
+    rules:
+      - registryURI: ghcr.io/example-org/$1
+        githubRepository: https://github.com/example-org/manifests/apps/$1/overlays/**
+        allowImageTag: regexp:^[0-9]+\.[0-9]+\.[0-9]+$
+        denyImageTag: [latest]
+        environment: staging
+
+settings:
+  eventSources:
+    - webhook
+
+github:
+  applicationID: "123456"
+  installationID: "12345678"
+  username: image-updater
+  secretKeyRef:
+    name: image-updater-github
+    key: private-key.pem
+
+webhook:
+  secretKeyRef:
+    name: image-updater-webhook
+  ingress:
+    enabled: true
+    className: nginx
+    host: image-updater.example.com
+
+ghcr:
+  auth: pat
+  tokenSecretKeyRef:
+    name: image-updater-ghcr

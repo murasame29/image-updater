@@ -43,8 +43,13 @@ flowchart LR
     service --> repository --> pr
 ```
 
-現在同梱しているイベント経路は ECR・EventBridge・SQS。別レジストリや webhook は
-`EventSource` / `EventDecoder` portを実装して追加する拡張点であり、現行 runtime には含まれない。
+同梱しているイベント経路は次のとおり。`EVENT_SOURCES`で選び、同時に使える。
+
+- ECR: EventBridge と SQS 経由
+- GHCR: GitHub の `registry_package` webhook を、SQS 経由、または HTTP で直接受信（クラウド不要）
+
+設定は [docs/ja/configuration.md](docs/ja/configuration.md) の「GHCR」を参照。他のレジストリは
+`EventSource` / `EventDecoder` portを実装して追加する。
 
 ## Installation
 

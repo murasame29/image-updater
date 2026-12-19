@@ -12,6 +12,9 @@ type RegistryKind string
 // RegistryECR is Amazon Elastic Container Registry.
 const RegistryECR RegistryKind = "ecr"
 
+// RegistryGHCR is the GitHub Container Registry (ghcr.io).
+const RegistryGHCR RegistryKind = "ghcr"
+
 // ImageReference points at a single tagged image in a registry.
 //
 // Host and Repository are kept apart because the OCI distribution API needs

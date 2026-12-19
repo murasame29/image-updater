@@ -6,8 +6,10 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,9 +48,47 @@ func (l LogLevel) ToSlog() slog.Level {
 
 // Config is the whole environment configuration, grouped by concern.
 type Config struct {
-	App    App
-	GitHub GitHub
-	AWS    AWS
+	App     App
+	GitHub  GitHub
+	AWS     AWS
+	Webhook Webhook
+	GHCR    GHCR
+}
+
+// The event transports EVENT_SOURCES accepts.
+const (
+	SourceSQS     = "sqs"
+	SourceWebhook = "webhook"
+)
+
+// The GHCR_AUTH modes. GHCR rejects GitHub App installation tokens, so a
+// personal access token is the only way to read a private package.
+const (
+	GHCRAuthNone = "none"
+	GHCRAuthPAT  = "pat"
+)
+
+// Webhook holds the settings of the HTTP event source.
+type Webhook struct {
+	// Addr is the listen address.
+	Addr string `env:"WEBHOOK_ADDR" envDefault:":8080"`
+	// Path is the URL path GitHub posts to.
+	Path string `env:"WEBHOOK_PATH" envDefault:"/webhook/github"`
+	// Secret is the secret the webhook is signed with.
+	Secret string `env:"WEBHOOK_SECRET"`
+	// QueueSize is how many accepted events may wait for a worker.
+	QueueSize int `env:"WEBHOOK_QUEUE_SIZE" envDefault:"100"`
+}
+
+// GHCR holds how the updater reads image metadata from ghcr.io.
+type GHCR struct {
+	// Auth is none (public packages) or pat.
+	Auth string `env:"GHCR_AUTH" envDefault:"none"`
+	// Username is the account the token belongs to. Any value works for a
+	// personal access token, so it defaults to GITHUB_USERNAME.
+	Username string `env:"GHCR_USERNAME"`
+	// Token is a classic personal access token with read:packages.
+	Token string `env:"GHCR_TOKEN"`
 }
 
 // App holds the process wide settings.
@@ -77,6 +117,14 @@ type App struct {
 	// comment block. It only affects that block: the rest of the manifest is
 	// edited line by line and keeps the style it already had.
 	ImageManifestIndent int `env:"IMAGE_MANIFEST_INDENT" envDefault:"2"`
+	// EventSources lists the transports that deliver push events: sqs, webhook
+	// or both.
+	EventSources []string `env:"EVENT_SOURCES" envSeparator:"," envDefault:"sqs"`
+}
+
+// HasSource reports whether the transport is enabled.
+func (a App) HasSource(name string) bool {
+	return slices.Contains(a.EventSources, name)
 }
 
 // GitHub holds the credentials of the GitHub App the updater acts as.
@@ -95,7 +143,7 @@ type GitHub struct {
 // AWS holds the settings of the AWS backed adapters.
 type AWS struct {
 	// QueueURL is the SQS queue carrying the registry push events.
-	QueueURL string `env:"AWS_QUEUE_URI,required"`
+	QueueURL string `env:"AWS_QUEUE_URI"`
 	// VisibilityTimeout is how long a received message stays hidden, in seconds.
 	VisibilityTimeout int32 `env:"AWS_QUEUE_VISIBILITY_TIMEOUT" envDefault:"20"`
 	// WaitTime is the SQS long polling wait, in seconds.
@@ -141,12 +189,37 @@ func (c Config) validate() error {
 	if strings.TrimSpace(c.GitHub.PrivateKeyPath) == "" {
 		missing = append(missing, "GITHUB_CRT_PATH")
 	}
-	if strings.TrimSpace(c.AWS.QueueURL) == "" {
+	if len(c.App.EventSources) == 0 {
+		return errors.New("EVENT_SOURCES has to name at least one of sqs and webhook")
+	}
+	for i, source := range c.App.EventSources {
+		c.App.EventSources[i] = strings.ToLower(strings.TrimSpace(source))
+		if c.App.EventSources[i] != SourceSQS && c.App.EventSources[i] != SourceWebhook {
+			return fmt.Errorf("EVENT_SOURCES has to be sqs and/or webhook, got %q", source)
+		}
+	}
+	if c.App.HasSource(SourceSQS) && strings.TrimSpace(c.AWS.QueueURL) == "" {
 		missing = append(missing, "AWS_QUEUE_URI")
+	}
+	if c.App.HasSource(SourceWebhook) && strings.TrimSpace(c.Webhook.Secret) == "" {
+		missing = append(missing, "WEBHOOK_SECRET")
+	}
+	if c.GHCR.Auth == GHCRAuthPAT && strings.TrimSpace(c.GHCR.Token) == "" {
+		missing = append(missing, "GHCR_TOKEN")
 	}
 
 	if len(missing) > 0 {
 		return fmt.Errorf("these variables are required but empty: %s", strings.Join(missing, ", "))
+	}
+
+	if c.GHCR.Auth != GHCRAuthNone && c.GHCR.Auth != GHCRAuthPAT {
+		return fmt.Errorf("GHCR_AUTH has to be %s or %s, got %q", GHCRAuthNone, GHCRAuthPAT, c.GHCR.Auth)
+	}
+	if !strings.HasPrefix(c.Webhook.Path, "/") {
+		return fmt.Errorf("WEBHOOK_PATH has to start with a slash, got %q", c.Webhook.Path)
+	}
+	if c.Webhook.QueueSize < 1 {
+		return fmt.Errorf("WEBHOOK_QUEUE_SIZE has to be positive, got %d", c.Webhook.QueueSize)
 	}
 
 	switch {

@@ -1,3 +1,6 @@
+{{- $sources := .Values.settings.eventSources | default (list "sqs") }}
+{{- $sqs := has "sqs" $sources }}
+{{- $webhook := has "webhook" $sources }}
 {{- if ge (int .Values.settings.shutdownTimeoutSeconds) (int .Values.terminationGracePeriodSeconds) }}
 {{- fail "terminationGracePeriodSeconds must be greater than settings.shutdownTimeoutSeconds" }}
 {{- end }}
@@ -46,16 +49,46 @@ spec:
           env:
             - name: CONFIG_PATH
               value: /etc/image-updater/config.yaml
+            - name: EVENT_SOURCES
+              value: {{ join "," $sources | quote }}
+            {{- if $sqs }}
             - name: AWS_REGION
-              value: {{ required "aws.region is required" .Values.aws.region | quote }}
+              value: {{ required "aws.region is required when the sqs event source is enabled" .Values.aws.region | quote }}
             - name: AWS_QUEUE_URI
-              value: {{ required "aws.queueURI is required" .Values.aws.queueURI | quote }}
+              value: {{ required "aws.queueURI is required when the sqs event source is enabled" .Values.aws.queueURI | quote }}
             - name: AWS_QUEUE_WAIT_TIME
               value: {{ .Values.aws.queueWaitTime | quote }}
             - name: AWS_QUEUE_VISIBILITY_TIMEOUT
               value: {{ .Values.aws.queueVisibilityTimeout | quote }}
             - name: AWS_QUEUE_MAX_MESSAGES
               value: {{ .Values.aws.queueMaxMessages | quote }}
+            {{- end }}
+            {{- if $webhook }}
+            - name: WEBHOOK_ADDR
+              value: {{ printf ":%d" (.Values.webhook.port | int) | quote }}
+            - name: WEBHOOK_PATH
+              value: {{ .Values.webhook.path | quote }}
+            - name: WEBHOOK_QUEUE_SIZE
+              value: {{ .Values.webhook.queueSize | quote }}
+            - name: WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "webhook.secretKeyRef.name is required when the webhook event source is enabled" .Values.webhook.secretKeyRef.name | quote }}
+                  key: {{ .Values.webhook.secretKeyRef.key | quote }}
+            {{- end }}
+            - name: GHCR_AUTH
+              value: {{ .Values.ghcr.auth | quote }}
+            {{- with .Values.ghcr.username }}
+            - name: GHCR_USERNAME
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if eq .Values.ghcr.auth "pat" }}
+            - name: GHCR_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "ghcr.tokenSecretKeyRef.name is required when ghcr.auth is pat" .Values.ghcr.tokenSecretKeyRef.name | quote }}
+                  key: {{ .Values.ghcr.tokenSecretKeyRef.key | quote }}
+            {{- end }}
             - name: GITHUB_APPLICATION_ID
               value: {{ required "github.applicationID is required" .Values.github.applicationID | quote }}
             - name: GITHUB_INSTALLATION_ID
@@ -88,6 +121,16 @@ spec:
           {{- with .Values.extraEnvFrom }}
           envFrom:
             {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if $webhook }}
+          ports:
+            - name: webhook
+              containerPort: {{ .Values.webhook.port }}
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: webhook
           {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
