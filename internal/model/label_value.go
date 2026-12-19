@@ -75,9 +75,13 @@ func sanitizeLabelText(value string) string {
 	return truncateRunes(builder.String(), maxLabelTextLength)
 }
 
+// trustedLinkHosts are the only origins a provenance link may point at. The app
+// only works with GitHub manifest repositories, and images are built there.
+var trustedLinkHosts = map[string]bool{"github.com": true}
+
 // sanitizeLabelURL keeps a value only if it is a link that is safe to publish.
 //
-// Anything that is not an absolute http or https URL is dropped, which rules out
+// Anything that is not an absolute https URL on a trusted host is dropped, which rules out
 // javascript:, data: and relative values. Embedded credentials are dropped too,
 // so a link cannot smuggle a secret or spoof an origin.
 //
@@ -106,10 +110,14 @@ func sanitizeLabelURL(value string) string {
 		return ""
 	}
 
-	switch {
-	case parsed.Scheme != "http" && parsed.Scheme != "https":
+	if strings.ContainsAny(value, "()<>[]`\\\"'") {
 		return ""
-	case parsed.Host == "":
+	}
+
+	switch {
+	case parsed.Scheme != "https":
+		return ""
+	case !trustedLinkHosts[strings.ToLower(parsed.Host)]:
 		return ""
 	case parsed.User != nil:
 		return ""
