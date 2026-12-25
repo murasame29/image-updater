@@ -102,9 +102,21 @@ func (c *checkout) Commit(ctx context.Context, message string) error {
 //	nil on success, ErrDuplicatePullRequest when the branch is already on the
 //	remote, or an error for anything else.
 func (c *checkout) Push(ctx context.Context, branch string) error {
+	// The working copy is a depth 1 clone, so go-git cannot walk back to the
+	// remote commit of an existing branch: its fast forward check fails with
+	// object not found instead of reporting a non fast forward update. Ask the
+	// remote first rather than read that error.
+	exists, err := c.remoteBranchExists(ctx, branch)
+	if err != nil {
+		return fmt.Errorf("failed to list the remote branches: %w", err)
+	}
+	if exists {
+		return fmt.Errorf("%w: %s already exists on the remote", model.ErrDuplicatePullRequest, branch)
+	}
+
 	refSpec := config.RefSpec(fmt.Sprintf("refs/heads/%s:refs/heads/%s", branch, branch))
 
-	err := c.repo.PushContext(ctx, &gogit.PushOptions{
+	err = c.repo.PushContext(ctx, &gogit.PushOptions{
 		RefSpecs: []config.RefSpec{refSpec},
 		Auth:     c.auth,
 	})
@@ -119,6 +131,27 @@ func (c *checkout) Push(ctx context.Context, branch string) error {
 	default:
 		return fmt.Errorf("failed to push %s: %w", branch, err)
 	}
+}
+
+func (c *checkout) remoteBranchExists(ctx context.Context, branch string) (bool, error) {
+	remote, err := c.repo.Remote(gogit.DefaultRemoteName)
+	if err != nil {
+		return false, err
+	}
+
+	refs, err := remote.ListContext(ctx, &gogit.ListOptions{Auth: c.auth})
+	if err != nil {
+		return false, err
+	}
+
+	name := plumbing.NewBranchReferenceName(branch)
+	for _, ref := range refs {
+		if ref.Name() == name {
+			return true, nil
+		}
+	}
+
+	return false, nil
 }
 
 // Close removes the working copy.

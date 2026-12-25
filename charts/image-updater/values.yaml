@@ -24,6 +24,9 @@ aws:
   queueWaitTime: 20
   queueVisibilityTimeout: 20
   queueMaxMessages: 10
+  # Account ID -> role ARN assumed to read that account's ECR for label annotations.
+  # An account that is not listed is read with the Pod's own credentials.
+  registryRoleARNs: {}
 
 github:
   applicationID: ""

@@ -27,6 +27,7 @@ PR messageは`config.yaml`で設定する。
   - `ecr:GetAuthorizationToken`
   - `ecr:BatchGetImage`
   - `ecr:GetDownloadUrlForLayer`
+  - 別accountのregistryを読む場合は、`AWS_REGISTRY_ROLE_ARNS`で指定したroleに上記の権限を付け、そのroleへの`sts:AssumeRole`を許可する
 
 ## 環境変数
 
@@ -50,9 +51,14 @@ PR messageは`config.yaml`で設定する。
 | `AWS_QUEUE_WAIT_TIME` | int（1-20） | No | `20` | SQS long polling時間（秒） |
 | `AWS_QUEUE_VISIBILITY_TIMEOUT` | int（1-43200） | No | `20` | 初期visibility lease（秒）。実際に延長できた期間の半周期で更新し、SQSの受信から12時間という絶対上限を超えないようcapする |
 | `AWS_QUEUE_MAX_MESSAGES` | int（1-10） | No | `10` | 1回のreceive上限。実際は`CONCURRENCY`以下へ調整する |
+| `AWS_REGISTRY_ROLE_ARNS` | `account=roleARN`のcomma区切り | No | - | label注釈でregistryを読むときにaccountごとにassumeするrole。指定のないaccountはprocess自身のcredentialで読む |
 
 必須値の欠落や範囲外の値は起動時にrejectする。AWS credentialはSDKの標準解決順
 （環境変数、IRSA、instance profileなど）に従う。
+
+ECRのauthorization tokenは発行したregionでしか使えないため、registryのtokenはevent由来のregistry host
+（accountとregion）ごとに、そのregionで取得してcacheする。EventBridgeで複数account・regionのeventを1つのqueueへ
+集めれば、1つのprocessで全registryを扱える。
 
 ## `config.yaml`
 

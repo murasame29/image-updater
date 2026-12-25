@@ -93,6 +93,19 @@ func TestLoadReadsTheImageLabelAnnotationFlag(t *testing.T) {
 	}
 }
 
+func TestLoadReadsTheRegistryRoleARNs(t *testing.T) {
+	setEnv(t, required)
+	t.Setenv("AWS_REGISTRY_ROLE_ARNS",
+		"210987654321=arn:aws:iam::210987654321:role/reader,111122223333=arn:aws:iam::111122223333:role/path/reader")
+
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"210987654321": "arn:aws:iam::210987654321:role/reader",
+		"111122223333": "arn:aws:iam::111122223333:role/path/reader",
+	}, cfg.AWS.RegistryRoleARNs)
+}
+
 func TestLoadValidatesTheImageManifestIndent(t *testing.T) {
 	tests := []struct {
 		name    string

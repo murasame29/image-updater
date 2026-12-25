@@ -27,6 +27,7 @@ Examples:
   - `ecr:GetAuthorizationToken`
   - `ecr:BatchGetImage`
   - `ecr:GetDownloadUrlForLayer`
+  - To read another account's registry, grant these to the role named in `AWS_REGISTRY_ROLE_ARNS` and allow `sts:AssumeRole` on it
 
 ## Environment variables
 
@@ -50,9 +51,14 @@ Examples:
 | `AWS_QUEUE_WAIT_TIME` | int (1-20) | No | `20` | SQS long polling duration in seconds |
 | `AWS_QUEUE_VISIBILITY_TIMEOUT` | int (1-43200) | No | `20` | Initial visibility lease in seconds; renewed at half the granted interval and capped by SQS's absolute 12-hour lifetime |
 | `AWS_QUEUE_MAX_MESSAGES` | int (1-10) | No | `10` | Receive batch limit, capped to `CONCURRENCY` at runtime |
+| `AWS_REGISTRY_ROLE_ARNS` | comma separated `account=roleARN` | No | - | Role assumed per account to read registries for label annotations. Accounts not listed use the process credentials |
 
 The process rejects missing required values and out-of-range values at startup. AWS credentials follow the
 standard AWS SDK provider chain, including environment variables, IRSA, and instance profiles.
+
+An ECR authorization token only works in the region that issued it, so the registry token is fetched in, and cached
+for, the registry host (account and region) the event names. Forwarding the events of several accounts and regions
+into one queue with EventBridge lets a single process serve every registry.
 
 ## `config.yaml`
 
