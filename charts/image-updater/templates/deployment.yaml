@@ -56,6 +56,10 @@ spec:
               value: {{ .Values.aws.queueVisibilityTimeout | quote }}
             - name: AWS_QUEUE_MAX_MESSAGES
               value: {{ .Values.aws.queueMaxMessages | quote }}
+            {{- with .Values.aws.registryRoleARNs }}
+            - name: AWS_REGISTRY_ROLE_ARNS
+              value: {{ include "image-updater.registryRoleARNs" . | quote }}
+            {{- end }}
             - name: GITHUB_APPLICATION_ID
               value: {{ required "github.applicationID is required" .Values.github.applicationID | quote }}
             - name: GITHUB_INSTALLATION_ID
