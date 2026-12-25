@@ -14,7 +14,10 @@ import (
 	"github.com/murasame29/image-updater/internal/model"
 )
 
-const newTagField = "newTag"
+const (
+	newTagField = "newTag"
+	digestField = "digest"
+)
 
 // document is a line oriented view of a kustomization.yaml.
 //
@@ -95,19 +98,19 @@ func (d *document) bytes() []byte {
 	return []byte(text)
 }
 
-// setNewTags rewrites `newTag` of the given images block indexes.
-// Edits run from the bottom of the file upwards so that the line numbers
-// recorded while parsing stay valid.
-func (d *document) setNewTags(tags map[int]string) error {
-	for _, index := range slices.Backward(slices.Sorted(maps.Keys(tags))) {
-		if err := d.setNewTag(index, tags[index]); err != nil {
+// setImageFields rewrites `newTag` and `digest` of the given images block
+// indexes. Edits run from the bottom of the file upwards so that the line
+// numbers recorded while parsing stay valid.
+func (d *document) setImageFields(images map[int]types.Image) error {
+	for _, index := range slices.Backward(slices.Sorted(maps.Keys(images))) {
+		if err := d.setImageFieldsAt(index, images[index]); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (d *document) setNewTag(index int, tag string) error {
+func (d *document) setImageFieldsAt(index int, image types.Image) error {
 	if index < 0 || index >= len(d.imageNodes) {
 		return fmt.Errorf("images index out of range: %d", index)
 	}
@@ -117,13 +120,24 @@ func (d *document) setNewTag(index int, tag string) error {
 		return fmt.Errorf("images[%d] is not a mapping", index)
 	}
 
+	if err := d.setMappingField(item, newTagField, image.NewTag); err != nil {
+		return err
+	}
+	if image.Digest == "" {
+		return nil
+	}
+	return d.setMappingField(item, digestField, image.Digest)
+}
+
+// setMappingField replaces the value of key, or appends it below the entry.
+func (d *document) setMappingField(item *yaml.Node, key, value string) error {
 	for i := 0; i+1 < len(item.Content); i += 2 {
-		if item.Content[i].Value == newTagField {
-			return d.replaceScalar(item.Content[i+1], tag)
+		if item.Content[i].Value == key {
+			return d.replaceScalar(item.Content[i+1], value)
 		}
 	}
 
-	return d.appendMappingEntry(item, newTagField, tag)
+	return d.appendMappingEntry(item, key, value)
 }
 
 // upsertImageManifest merges manifest into the managed metadata comment block

@@ -38,7 +38,7 @@ flowchart LR
     end
 
     push --> eventbridge --> sqs --> source --> decoder --> service
-    service -.->|"annotation enabled"| resolver --> registry
+    service -->|"verification / annotation"| resolver --> registry
     service -->|"newTag を書く"| patcher
     service --> repository --> pr
 ```
@@ -125,13 +125,26 @@ git push origin chart-v0.3.0
 
 `vX.Y.Z`はmulti-architecture imageとGitHub Releaseを作成する。`chart-vA.B.C`はtag suffixと
 `Chart.yaml.version`の一致、および`appVersion` imageの存在を検証してからOCI ChartとGitHub Releaseを
-作成する。Applicationはcommit/version labelが一致するexact image、Chartはdraft Release assetとbyte一致する
-OCI packageに限り、同じtagの再実行時に採用してfinalizeする。それ以外の既存versionはfailし、artifactを
+作成する。Applicationはcommit/version labelが一致するexact image、Chartはtagged sourceから毎回再buildし、既存のRelease assetは信用せず置換する。
+既存OCI packageは再buildしたassetとbyte一致する場合に限り、同じtagの再実行時に採用してfinalizeする。それ以外の既存versionはfailし、artifactを
 置換しない。GHCRのpackage write権限はこれらのworkflowだけに限定し、外部publisherとのcheck-and-push raceを
 防ぐ。Repositoryで[immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)を
 利用できる場合は有効化し、公開後のGit tagとRelease assetも保護する。
+Release workflowは、tagが指すcommitがdefault branchから到達可能であることを書き込み権限を持つjobの前に検証し、
+write権限のjobは`release` environment（required reviewer推奨）で実行する。`v*`と`chart-v*`のtagは
+Repository rulesetで作成者を限定する。
+
 ApplicationとChartのversionは一致を必須とせず、`appVersion`がそのChartでdefaultかつ検証済みのApplication
 versionを示す。
+
+## Security notes
+
+- ECR eventは`image-digest`を必須とし、registryのtagが同じdigestを指すことを確認してからPull Requestを作る。
+  manifestには`newTag`と`digest`を書き込み、同じtagでdigestが変わったeventは別のPull Requestになる。
+- SQS queueのresource policyは、対象のEventBridge ruleだけに`SendMessage`を許可する
+  （`aws:SourceArn`と`aws:SourceAccount`条件）。queueにはredrive policyとDLQを設定する。
+- imageのlabelは表示専用。`authors`等のlabelからassigneeやreviewerは設定せず、provenance linkは
+  `https://github.com`のURLだけを出力する。
 
 ## License
 

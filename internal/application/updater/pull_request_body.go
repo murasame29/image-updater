@@ -49,7 +49,7 @@ func writeChanges(b *strings.Builder, labels model.ImageLabels) {
 	}
 
 	if labels.PRAuthor != "" {
-		fmt.Fprintf(b, "| **Author** | @%s |\n", labels.PRAuthor)
+		fmt.Fprintf(b, "| **Author** | `%s` |\n", labels.PRAuthor)
 	}
 
 	if labels.BuildEvent != "" {

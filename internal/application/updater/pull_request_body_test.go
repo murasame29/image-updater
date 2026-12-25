@@ -38,7 +38,7 @@ func TestFormatPullRequestBody(t *testing.T) {
 				"### Changes",
 				"| **Commit** | [`abc1234`](https://github.com/example-org/example-ci/commit/abc1234def5678) |",
 				"| **Branch** | `main` |",
-				"| **Author** | @username |",
+				"| **Author** | `username` |",
 				"| **Trigger** | `push` |",
 				"| **Image Size** | 5.00 MB |",
 				"### Links",

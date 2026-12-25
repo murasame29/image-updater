@@ -65,7 +65,9 @@ func TestSanitizeLabelURL(t *testing.T) {
 		want  string
 	}{
 		{name: "https は通す", value: "https://github.com/example-org/example-app", want: "https://github.com/example-org/example-app"},
-		{name: "http も通す", value: "http://registry.internal/app", want: "http://registry.internal/app"},
+		{name: "http は落とす", value: "http://github.com/example-org/app", want: ""},
+		{name: "信頼外のホストは落とす", value: "https://evil.example/app", want: ""},
+		{name: "Markdown を閉じる文字は落とす", value: "https://github.com/x)[click](https://evil.example", want: ""},
 		{name: "javascript は落とす", value: "javascript:alert(1)", want: ""},
 		{name: "data URL は落とす", value: "data:text/html;base64,AAAA", want: ""},
 		{name: "file は落とす", value: "file:///etc/passwd", want: ""},

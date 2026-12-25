@@ -225,7 +225,7 @@ func (m MatchedRule) Location() (ManifestLocation, error) {
 		return ManifestLocation{}, err
 	}
 	for name, value := range variables {
-		if value == "." || value == ".." || strings.ContainsAny(value, `/\\*?[]`) {
+		if value == "." || value == ".." || strings.ContainsAny(value, `/\\*?[]%#`) {
 			return ManifestLocation{}, fmt.Errorf(
 				"%w: capture %s has an unsafe path value %q",
 				ErrIncompleteRule,
@@ -419,6 +419,10 @@ func parseManifestURL(raw string) (ManifestLocation, error) {
 	if parsed.Scheme != "https" || parsed.Host != "github.com" || parsed.User != nil ||
 		parsed.RawQuery != "" || parsed.Fragment != "" {
 		return ManifestLocation{}, fmt.Errorf("%w: %q must be an https://github.com URL without credentials, port, query, or fragment", ErrIncompleteRule, raw)
+	}
+
+	if strings.Contains(parsed.EscapedPath(), "%") {
+		return ManifestLocation{}, fmt.Errorf("%w: %q must not contain percent-encoded characters", ErrIncompleteRule, raw)
 	}
 
 	segments := splitPath(parsed.Path)

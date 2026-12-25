@@ -8,6 +8,7 @@ package oci
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -91,7 +92,10 @@ func WithTimeout(timeout time.Duration) Option {
 	}
 }
 
-var _ model.MetadataResolver = (*Client)(nil)
+var (
+	_ model.MetadataResolver = (*Client)(nil)
+	_ model.DigestResolver   = (*Client)(nil)
+)
 
 // NewClient builds a client that authenticates with auth.
 func NewClient(auth Authenticator, opts ...Option) *Client {
@@ -130,7 +134,7 @@ func (c *Client) Resolve(ctx context.Context, ref model.ImageReference) (model.I
 		return model.ImageMetadata{}, fmt.Errorf("failed to authenticate against %s: %w", ref.Host, err)
 	}
 
-	manifest, err := c.manifest(ctx, ref, header, ref.Tag)
+	manifest, err := c.manifest(ctx, ref, header, ref.ManifestReference())
 	if err != nil {
 		return model.ImageMetadata{}, err
 	}
@@ -164,6 +168,65 @@ func (c *Client) Resolve(ctx context.Context, ref model.ImageReference) (model.I
 		URI:       ref.String(),
 		SizeBytes: manifest.size(),
 	}, nil
+}
+
+// ResolveDigest returns the digest of the manifest ref's tag points at, computed
+// from the bytes the registry serves.
+//
+// Returns:
+//
+//	The digest, ErrImageNotVerified when the registry has no such tag, or an
+//	error when the registry cannot be read.
+func (c *Client) ResolveDigest(ctx context.Context, ref model.ImageReference) (string, error) {
+	if err := validateReference(ref); err != nil {
+		return "", err
+	}
+
+	header, err := c.auth.AuthHeader(ctx, ref)
+	if err != nil {
+		return "", fmt.Errorf("failed to authenticate against %s: %w", ref.Host, err)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	url := fmt.Sprintf("%s://%s/v2/%s/manifests/%s", c.scheme, ref.Host, ref.Repository, ref.Tag)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", fmt.Errorf("failed to build the request: %w", err)
+	}
+	req.Header.Set("Authorization", header)
+	req.Header.Set("Accept", strings.Join([]string{
+		mediaTypeOCIManifest,
+		mediaTypeOCIIndex,
+		mediaTypeDockerManifest,
+		mediaTypeDockerIndex,
+	}, ", "))
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return "", fmt.Errorf("%w: %s does not exist", model.ErrImageNotVerified, ref)
+	}
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.CopyN(io.Discard, resp.Body, maxErrorBodyDrain)
+		return "", fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+	}
+
+	hash := sha256.New()
+	copied, err := io.Copy(hash, io.LimitReader(resp.Body, maxBlobSize+1))
+	if err != nil {
+		return "", fmt.Errorf("failed to read the manifest of %s: %w", ref, err)
+	}
+	if copied > maxBlobSize {
+		return "", fmt.Errorf("registry response exceeds the %d byte limit", maxBlobSize)
+	}
+
+	return fmt.Sprintf("sha256:%x", hash.Sum(nil)), nil
 }
 
 // manifest fetches the manifest of ref identified by a tag or a digest.

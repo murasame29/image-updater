@@ -26,6 +26,16 @@ type ImageReference struct {
 	Repository string
 	// Tag is the image tag.
 	Tag string
+	// Digest, when set, pins reads to this manifest instead of the mutable tag.
+	Digest string
+}
+
+// ManifestReference is what to ask the registry for: the digest when pinned, else the tag.
+func (r ImageReference) ManifestReference() string {
+	if r.Digest != "" {
+		return r.Digest
+	}
+	return r.Tag
 }
 
 // Name is the image without its tag. It is the value that has to match

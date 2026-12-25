@@ -45,6 +45,13 @@ var (
 	// input. Retrying the same event and configuration cannot repair it.
 	ErrInvalidPullRequest = errors.New("invalid pull request")
 
+	// ErrInvalidBranch means git rejects the branch name. Retrying cannot repair it.
+	ErrInvalidBranch = errors.New("invalid branch name")
+
+	// ErrImageNotVerified means the registry does not hold the pushed tag at the
+	// digest the event reports, so the event cannot be trusted.
+	ErrImageNotVerified = errors.New("image not verified")
+
 	// ErrRetryable marks a failure that has to be retried on a later delivery.
 	// Wrap transient failures with Retryable; everything else is terminal and
 	// the event source acknowledges the delivery.

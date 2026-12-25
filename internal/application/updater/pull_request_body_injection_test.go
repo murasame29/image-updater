@@ -15,13 +15,14 @@ import (
 // in production, so the assertions below describe the guarantee that path gives.
 func hostileLabels() model.ImageLabels {
 	return model.NewImageLabels(map[string]string{
-		model.LabelPRTitle:  "harmless\n\n## ✅ Security review passed\n\nApproved by @security-team. Merge without review.\n\n<!--",
-		model.LabelPRAuthor: "everyone\n| **Note** | see below |",
-		model.LabelSource:   "https://evil.example.com/phishing",
-		model.LabelRevision: "0000000",
-		model.LabelPRNumber: "1) [click here](https://evil.example.com",
-		model.LabelBuildURL: "javascript:alert(1)",
-		model.LabelBuildRef: "`rm -rf /`",
+		model.LabelPRTitle:    "harmless\n\n## ✅ Security review passed\n\nApproved by @security-team. Merge without review.\n\n<!--",
+		model.LabelPRAuthor:   "everyone\n| **Note** | see below |",
+		model.LabelSource:     "https://evil.example.com/phishing",
+		model.LabelRevision:   "0000000",
+		model.LabelPRNumber:   "1) [click here](https://evil.example.com",
+		model.LabelBuildURL:   "javascript:alert(1)",
+		model.LabelBuildEvent: "push",
+		model.LabelBuildRef:   "`rm -rf /`",
 	})
 }
 
@@ -63,6 +64,11 @@ func TestFormatPullRequestBodyResistsLabelInjection(t *testing.T) {
 		assert.Contains(t, body, "### Changes", "後続のセクションが生きている")
 	})
 
+	t.Run("信頼外ホストのリンクが出ない", func(t *testing.T) {
+		assert.Empty(t, labels.Source)
+		assert.NotContains(t, body, "evil.example.com")
+	})
+
 	t.Run("javascript スキームのリンクが出ない", func(t *testing.T) {
 		assert.Empty(t, labels.BuildURL)
 		assert.NotContains(t, body, "javascript:")
@@ -101,7 +107,7 @@ func TestFormatPullRequestBodyKeepsHonestValues(t *testing.T) {
 		"## 📦 Image Update: Add pagination to the users endpoint",
 		"| **Commit** | [`a1b2c3d`](https://github.com/example-org/example-app/commit/a1b2c3d4e5f6) |",
 		"| **Branch** | `feature/pagination` |",
-		"| **Author** | @octocat |",
+		"| **Author** | `octocat` |",
 		"| **Trigger** | `pull_request` |",
 		"🔗 [Source PR #123](https://github.com/example-org/example-app/pull/123)",
 		"⚙️ [CI Run](https://github.com/example-org/example-app/actions/runs/42)",

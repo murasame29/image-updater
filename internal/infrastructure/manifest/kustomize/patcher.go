@@ -253,17 +253,17 @@ func (p Patcher) Patch(ctx context.Context, dir string, update model.ImageUpdate
 	}
 
 	original := doc.Images()
-	updated, err := replaceTag(original, update.Image, update.NewTag)
+	updated, err := replaceTag(original, update.Image, update.NewTag, update.NewDigest)
 	if err != nil {
 		return err
 	}
 
-	changed := changedNewTags(original, updated)
+	changed := changedImages(original, updated)
 	if len(changed) == 0 {
 		return fmt.Errorf("%w: %s already points at %s", model.ErrNoDifference, FileName, update.NewTag)
 	}
 
-	if err := doc.setNewTags(changed); err != nil {
+	if err := doc.setImageFields(changed); err != nil {
 		return fmt.Errorf("%w: failed to update the image tags: %v", model.ErrInvalidManifest, err)
 	}
 
@@ -321,7 +321,7 @@ func readFileLimited(path string, limit int64) ([]byte, error) {
 // Returns:
 //
 //	The updated entries, or ErrImageNotManaged when none refer to the image.
-func replaceTag(images []types.Image, image, newTag string) ([]types.Image, error) {
+func replaceTag(images []types.Image, image, newTag, newDigest string) ([]types.Image, error) {
 	target := repositoryPath(image)
 
 	// Only a tag with a dot carries an identifier to match on.
@@ -343,15 +343,18 @@ func replaceTag(images []types.Image, image, newTag string) ([]types.Image, erro
 		case hasIdentifier:
 			if tagIdentifier(entry.NewTag) == pushedPrefix {
 				entry.NewTag = newTag
+				entry.Digest = pinDigest(entry.Digest, newDigest)
 				found = true
 			}
 		case entry.NewTag == newTag:
-			// Already there: the image is managed, nothing to change.
+			// Same tag: only a different digest is still a change.
+			entry.Digest = pinDigest(entry.Digest, newDigest)
 			found = true
 		case !strings.Contains(entry.NewTag, tagPieceSeparator):
 			// A plain tag replaces a plain tag. An entry carrying an identifier
 			// belongs to another branch and is left alone.
 			entry.NewTag = newTag
+			entry.Digest = pinDigest(entry.Digest, newDigest)
 			found = true
 		default:
 			found = true
@@ -403,15 +406,24 @@ func tagIdentifier(tag string) string {
 	return identifier
 }
 
-// changedNewTags returns the images block indexes whose newTag differs.
-func changedNewTags(original, updated []types.Image) map[int]string {
-	changed := make(map[int]string)
+// pinDigest returns the digest to write, keeping the current one when the
+// update carries none.
+func pinDigest(current, digest string) string {
+	if digest == "" {
+		return current
+	}
+	return digest
+}
+
+// changedImages returns the images block entries whose newTag or digest differs.
+func changedImages(original, updated []types.Image) map[int]types.Image {
+	changed := make(map[int]types.Image)
 	for i := range updated {
 		if i >= len(original) {
 			break
 		}
-		if original[i].NewTag != updated[i].NewTag {
-			changed[i] = updated[i].NewTag
+		if original[i].NewTag != updated[i].NewTag || original[i].Digest != updated[i].Digest {
+			changed[i] = updated[i]
 		}
 	}
 	return changed

@@ -37,8 +37,13 @@ func (c *checkout) CreateBranch(_ context.Context, branch string) error {
 		return fmt.Errorf("failed to open the worktree: %w", err)
 	}
 
+	reference := plumbing.NewBranchReferenceName(branch)
+	if err := reference.Validate(); err != nil {
+		return fmt.Errorf("%w: %s: %v", model.ErrInvalidBranch, branch, err)
+	}
+
 	options := &gogit.CheckoutOptions{
-		Branch: plumbing.NewBranchReferenceName(branch),
+		Branch: reference,
 		Create: true,
 	}
 	if err := worktree.Checkout(options); err == nil {

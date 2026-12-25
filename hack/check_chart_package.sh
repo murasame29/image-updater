@@ -22,3 +22,14 @@ for notice in LICENSE NOTICE; do
     exit 1
   fi
 done
+
+# Rebuild from the source directory and require every entry and byte to match.
+work="$(mktemp -d)"
+mkdir "${work}/expected" "${work}/actual" "${work}/pkg"
+rebuilt="$(helm package "${chart_dir}" --destination "${work}/pkg" | awk '{print $NF}')"
+tar --extract --touch --no-same-owner --file "${rebuilt}" -C "${work}/expected"
+tar --extract --touch --no-same-owner --file "${archive}" -C "${work}/actual"
+if ! diff --recursive --no-dereference "${work}/expected" "${work}/actual" >&2; then
+  echo "chart archive differs from a build of ${chart_dir}" >&2
+  exit 1
+fi

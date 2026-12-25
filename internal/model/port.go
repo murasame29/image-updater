@@ -48,6 +48,15 @@ type MetadataResolver interface {
 	Resolve(ctx context.Context, ref ImageReference) (ImageMetadata, error)
 }
 
+// DigestResolver reads the manifest digest a tag currently points at, straight
+// from the registry. It is how an event is checked against the registry before
+// anything is written to the manifest repository.
+type DigestResolver interface {
+	// ResolveDigest returns the digest of ref's tag, or ErrImageNotVerified when
+	// the registry has no such tag.
+	ResolveDigest(ctx context.Context, ref ImageReference) (string, error)
+}
+
 // ManifestRepository hosts the deployment manifests this app updates.
 type ManifestRepository interface {
 	// Checkout creates a working copy of repositoryURL. The caller closes it.

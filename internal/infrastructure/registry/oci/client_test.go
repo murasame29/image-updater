@@ -2,6 +2,7 @@ package oci
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/http"
@@ -90,6 +91,33 @@ func TestClient_Resolve(t *testing.T) {
 		"/v2/apps/samples/app/manifests/abc1234",
 		"/v2/apps/samples/app/blobs/" + configDigest,
 	}, requests)
+}
+
+func TestClient_ResolveReadsThePinnedDigestNotTheTag(t *testing.T) {
+	t.Parallel()
+
+	manifestBody := fmt.Sprintf(
+		`{"mediaType":%q,"config":{"digest":%q,"size":1000},"layers":[{"size":1}]}`,
+		mediaTypeOCIManifest, configDigest)
+
+	var requests []string
+	client, host := newTestClient(t, staticAuth{header: "Basic x"}, func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.Path)
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/manifests/"+imageDigest):
+			fmt.Fprint(w, manifestBody)
+		case strings.HasSuffix(r.URL.Path, "/blobs/"+configDigest):
+			fmt.Fprint(w, configBlob)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	_, err := client.Resolve(context.Background(), model.ImageReference{
+		Kind: model.RegistryECR, Host: host, Repository: "apps/samples/app", Tag: "abc1234", Digest: imageDigest,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "/v2/apps/samples/app/manifests/"+imageDigest, requests[0])
 }
 
 func TestClient_ResolveFollowsAnImageIndex(t *testing.T) {
@@ -252,4 +280,26 @@ func TestManifestImageDigest(t *testing.T) {
 			assert.Equal(t, tt.wantDigest, digest)
 		})
 	}
+}
+
+func TestClient_ResolveDigest(t *testing.T) {
+	t.Parallel()
+
+	body := `{"schemaVersion":2}`
+	client, host := newTestClient(t, staticAuth{header: "Basic x"}, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/manifests/missing") {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, body)
+	})
+
+	ref := model.ImageReference{Kind: model.RegistryECR, Host: host, Repository: "apps/app", Tag: "v1"}
+	got, err := client.ResolveDigest(context.Background(), ref)
+	require.NoError(t, err)
+	assert.Equal(t, fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(body))), got)
+
+	ref.Tag = "missing"
+	_, err = client.ResolveDigest(context.Background(), ref)
+	require.ErrorIs(t, err, model.ErrImageNotVerified)
 }

@@ -22,7 +22,7 @@ const pushPayload = `{
     "action-type": "PUSH",
     "result": "SUCCESS",
     "repository-name": "apps/samples/app",
-    "image-digest": "sha256:abc",
+    "image-digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "image-tag": "alice.790bf3ee04b441a96fb3d1860aea91fa09b72747"
   }
 }`
@@ -37,7 +37,7 @@ func TestDecoder_Decode(t *testing.T) {
 	assert.Equal(t, "123456789012.dkr.ecr.ap-northeast-1.amazonaws.com", event.Host)
 	assert.Equal(t, "apps/samples/app", event.Repository)
 	assert.Equal(t, "alice.790bf3ee04b441a96fb3d1860aea91fa09b72747", event.Tag)
-	assert.Equal(t, "sha256:abc", event.Digest)
+	assert.Equal(t, "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", event.Digest)
 	assert.Equal(t, time.Date(2026, 8, 27, 1, 2, 3, 0, time.UTC), event.OccurredAt.UTC())
 
 	assert.Equal(t,
@@ -62,7 +62,7 @@ const replicationPayload = `{
   "detail": {
     "result": "SUCCESS",
     "repository-name": "apps/samples/app",
-    "image-digest": "sha256:abc",
+    "image-digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "source-account": "123456789012",
     "action-type": "REPLICATE",
     "source-region": "ap-northeast-1",
@@ -81,7 +81,7 @@ func TestDecoder_DecodeReplication(t *testing.T) {
 	assert.Equal(t, "123456789012.dkr.ecr.us-west-2.amazonaws.com", event.Host)
 	assert.Equal(t, "apps/samples/app", event.Repository)
 	assert.Equal(t, "alice.790bf3ee04b441a96fb3d1860aea91fa09b72747", event.Tag)
-	assert.Equal(t, "sha256:abc", event.Digest)
+	assert.Equal(t, "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", event.Digest)
 	assert.Equal(t, time.Date(2026, 8, 27, 1, 2, 30, 0, time.UTC), event.OccurredAt.UTC())
 }
 
@@ -152,7 +152,7 @@ func TestDecoder_DecodeToleratesAMissingActionType(t *testing.T) {
 
 	// A rule that forwards a narrower event shape must keep working.
 	event, err := Decoder{}.Decode([]byte(
-		`{"account":"123456789012","region":"ap-northeast-1","detail":{"repository-name":"apps/app","image-tag":"abc1234"}}`))
+		`{"account":"123456789012","region":"ap-northeast-1","detail":{"repository-name":"apps/app","image-tag":"abc1234","image-digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`))
 	require.NoError(t, err)
 
 	assert.Equal(t, "apps/app", event.Repository)
@@ -164,7 +164,7 @@ func TestDecoder_DecodeTrimsTheRepositoryName(t *testing.T) {
 	t.Parallel()
 
 	event, err := Decoder{}.Decode([]byte(
-		`{"account":"123456789012","region":"ap-northeast-1","detail":{"action-type":"PUSH","repository-name":"/apps/app/","image-tag":"abc1234"}}`))
+		`{"account":"123456789012","region":"ap-northeast-1","detail":{"action-type":"PUSH","repository-name":"/apps/app/","image-tag":"abc1234","image-digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`))
 	require.NoError(t, err)
 
 	assert.Equal(t, "apps/app", event.Repository)
@@ -177,4 +177,14 @@ func TestHost(t *testing.T) {
 		"123456789012.dkr.ecr.ap-northeast-1.amazonaws.com",
 		Host("123456789012", "ap-northeast-1"),
 	)
+}
+
+func TestDecoder_DecodeRejectsAMissingDigest(t *testing.T) {
+	t.Parallel()
+
+	payload := `{"account":"123456789012","region":"ap-northeast-1","detail":{"repository-name":"app","image-tag":"v1"}}`
+	_, err := Decoder{}.Decode([]byte(payload))
+
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, model.ErrEventIgnored)
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -144,6 +145,17 @@ type countingResolver struct {
 
 func (r *countingResolver) Resolve(context.Context, model.ImageReference) (model.ImageMetadata, error) {
 	r.calls++
+	return r.metadata, nil
+}
+
+// recordingResolver records the reference it was asked for.
+type recordingResolver struct {
+	metadata model.ImageMetadata
+	refs     []model.ImageReference
+}
+
+func (r *recordingResolver) Resolve(_ context.Context, ref model.ImageReference) (model.ImageMetadata, error) {
+	r.refs = append(r.refs, ref)
 	return r.metadata, nil
 }
 
@@ -287,8 +299,8 @@ func TestService_Handle(t *testing.T) {
 	assert.Equal(t, "example-manifests", pr.Repository)
 	assert.Equal(t, branch, pr.Head)
 	assert.Equal(t, "[development][Image Updater][platform/image-updater] イメージの更新", pr.Title)
-	assert.Equal(t, []string{"octocat"}, pr.Assignees)
-	assert.Equal(t, []string{"octocat"}, pr.Reviewers)
+	assert.Empty(t, pr.Assignees, "label authors are display-only")
+	assert.Empty(t, pr.Reviewers, "label authors are display-only")
 	assert.Contains(t, pr.Body, "## 📦 イメージ更新")
 	assert.Contains(t, pr.Body, "環境: development")
 	assert.Contains(t, pr.Body, "a1b2c3")
@@ -522,7 +534,7 @@ func TestService_HandleRecoversAnOrphanBranch(t *testing.T) {
 
 	require.NoError(t, service.Handle(context.Background(), testPushEvent(testTag)))
 
-	const branch = "image_updater_platform_image-updater_development_" + testTag + "_9064d17dcefdcdb5"
+	const branch = "image_updater_platform_image-updater_development_" + testTag + "_4d44243798670682"
 	const legacyBranch = "image_updater_platform_image-updater_development_" + testTag
 	assert.Equal(t, []string{branch, legacyBranch, branch, legacyBranch}, repository.lookups,
 		"current and legacy branches are checked before checkout and after the rejected push")
@@ -700,4 +712,106 @@ func TestService_HandlePatchesInsideTheCheckout(t *testing.T) {
 
 	_, statErr := os.Stat(root)
 	require.NoError(t, statErr)
+}
+
+type fakeDigests struct {
+	digest string
+	err    error
+}
+
+func (d fakeDigests) ResolveDigest(context.Context, model.ImageReference) (string, error) {
+	return d.digest, d.err
+}
+
+func TestService_HandleVerifiesTheEventAgainstTheRegistry(t *testing.T) {
+	t.Parallel()
+
+	const digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	event := testPushEvent(testTag)
+	event.Digest = digest
+
+	tests := []struct {
+		name          string
+		digests       fakeDigests
+		wantErr       error
+		wantRetryable bool
+	}{
+		{name: "digest が一致する", digests: fakeDigests{digest: digest}},
+		{name: "digest が違う", digests: fakeDigests{digest: "sha256:bbbb"}, wantErr: model.ErrImageNotVerified},
+		{name: "タグが存在しない", digests: fakeDigests{err: model.ErrImageNotVerified}, wantErr: model.ErrImageNotVerified},
+		{name: "レジストリ障害は再試行", digests: fakeDigests{err: errors.New("down")}, wantRetryable: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			service, repository, patcher := newService(t, fakeResolver{metadata: testMetadata()},
+				WithDigestResolver(tt.digests))
+
+			err := service.Handle(context.Background(), event)
+			if tt.wantErr == nil && !tt.wantRetryable {
+				require.NoError(t, err)
+				require.Len(t, patcher.updates, 1)
+				assert.Equal(t, digest, patcher.updates[0].NewDigest)
+				return
+			}
+
+			require.Error(t, err)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			}
+			assert.Equal(t, tt.wantRetryable, model.IsRetryable(err))
+			assert.Empty(t, repository.checkedOut, "nothing may be cloned for an unverified event")
+		})
+	}
+}
+
+func TestService_BranchIdentityIncludesTheDigest(t *testing.T) {
+	t.Parallel()
+
+	first := testPushEvent(testTag)
+	first.Digest = "sha256:" + strings.Repeat("a", 64)
+	second := first
+	second.Digest = "sha256:" + strings.Repeat("b", 64)
+
+	service, _, _ := newService(t, fakeResolver{metadata: testMetadata()})
+	planA, err := service.plan(first)
+	require.NoError(t, err)
+	planB, err := service.plan(second)
+	require.NoError(t, err)
+
+	assert.NotEqual(t, planA.repositories[0].branch, planB.repositories[0].branch)
+}
+
+func TestValidateBranchFollowsCheckRefFormat(t *testing.T) {
+	t.Parallel()
+
+	for _, branch := range []string{"a@{b", "a//b", "a/.b", "a.lock/b", "a\x01b", "@", "/a", "a/"} {
+		require.Error(t, validateBranch(branch), branch)
+	}
+	require.NoError(t, validateBranch("image_updater_app_dev_v1.2.3_abcdef"))
+}
+
+func TestService_HandleReadsMetadataByTheVerifiedDigest(t *testing.T) {
+	t.Parallel()
+
+	const digest = "sha256:aaaa"
+	resolver := &recordingResolver{metadata: testMetadata()}
+	service, _, _ := newAnnotatingService(t, resolver)
+
+	event := testPushEvent(testTag)
+	event.Digest = digest
+	require.NoError(t, service.Handle(context.Background(), event))
+
+	require.NotEmpty(t, resolver.refs)
+	assert.Equal(t, digest, resolver.refs[0].Digest)
+}
+
+func TestService_HandleWithoutDigestResolverSkipsVerification(t *testing.T) {
+	t.Parallel()
+
+	service, repository, _ := newService(t, nil)
+	require.NoError(t, service.Handle(context.Background(), testPushEvent(testTag)))
+	assert.Len(t, repository.pullRequests, 1)
 }
