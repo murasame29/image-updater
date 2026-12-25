@@ -38,7 +38,7 @@ flowchart LR
     end
 
     push --> eventbridge --> sqs --> source --> decoder --> service
-    service -.->|"annotation enabled"| resolver --> registry
+    service -->|"verification / annotation"| resolver --> registry
     service -->|"newTag を書く"| patcher
     service --> repository --> pr
 ```

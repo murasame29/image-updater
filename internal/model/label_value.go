@@ -128,8 +128,8 @@ func sanitizeLabelURL(value string) string {
 
 // sanitizeLabelHandle keeps a value only if it looks like a GitHub login.
 //
-// The value is handed to the API as an assignee and reviewer and rendered as an
-// @mention, so a free-form value would let a label ping arbitrary teams.
+// The value is rendered in a code span and never assigned or requested as a
+// reviewer, so a free-form value cannot ping teams.
 //
 // Returns:
 //

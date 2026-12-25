@@ -67,11 +67,10 @@ type App struct {
 	// WorkDir is where repositories are cloned. Empty means the system temp dir.
 	WorkDir string `env:"WORK_DIR"`
 	// ImageLabelAnnotation turns the label driven annotation on: the pull request
-	// description, the assignee and reviewer, and the well-known image manifest
+	// description (authors are display-only) and the well-known image manifest
 	// comment block are all filled from the labels baked into the pushed image.
 	//
-	// Off by default. It needs the build pipeline to attach the labels and read
-	// access to the registry, and neither can be assumed.
+	// Off by default. It needs the build pipeline to attach the labels.
 	ImageLabelAnnotation bool `env:"IMAGE_LABEL_ANNOTATION_ENABLED" envDefault:"false"`
 	// EventVerification checks every event against the registry before a pull
 	// request is opened. Turning it off lets a queue-only IAM policy work but

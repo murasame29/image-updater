@@ -55,7 +55,7 @@ type Option func(*Service)
 // WithImageLabelAnnotation turns the label driven annotation on or off.
 //
 // When on, the labels baked into the pushed image are read and used to fill the
-// pull request description, to pick the assignee and reviewer, and to write the
+// pull request description (authors are display-only) and to write the
 // well-known image manifest comment block. When off, the registry is never asked
 // for metadata and the pull request carries only the tag change.
 func WithImageLabelAnnotation(enabled bool) Option {

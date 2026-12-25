@@ -53,7 +53,7 @@ Examples:
 | `AWS_QUEUE_WAIT_TIME` | int (1-20) | No | `20` | SQS long polling duration in seconds |
 | `AWS_QUEUE_VISIBILITY_TIMEOUT` | int (1-43200) | No | `20` | Initial visibility lease in seconds; renewed at half the granted interval and capped by SQS's absolute 12-hour lifetime |
 | `AWS_QUEUE_MAX_MESSAGES` | int (1-10) | No | `10` | Receive batch limit, capped to `CONCURRENCY` at runtime |
-| `AWS_REGISTRY_ROLE_ARNS` | comma separated `account=roleARN` | No | - | Role assumed per account to read registries for label annotations. Accounts not listed use the process credentials |
+| `AWS_REGISTRY_ROLE_ARNS` | comma separated `account=roleARN` | No | - | Role assumed per account to read registries for event verification and label annotations. Accounts not listed use the process credentials |
 
 The process rejects missing required values and out-of-range values at startup. AWS credentials follow the
 standard AWS SDK provider chain, including environment variables, IRSA, and instance profiles.
@@ -220,11 +220,14 @@ disabled by default and enabled with `IMAGE_LABEL_ANNOTATION_ENABLED=true`.
 When enabled, the updater:
 
 - adds commit, branch, author, and CI run links to the pull request body;
-- assigns and requests review from `org.opencontainers.image.build.actor`; and
+- shows authors and similar labels in the pull request body as code spans, without setting assignees or reviewers; and
 - writes the well-known image manifest metadata comment before `images:`.
 
-When disabled, the updater does not query registry metadata, so registry read permissions and build pipeline labels
-are unnecessary. Enabling it requires both labels from the build and registry read access. Missing labels do not stop
+When disabled, the updater does not query registry metadata for labels, so build pipeline labels are unnecessary.
+While event verification (`EVENT_VERIFICATION_ENABLED`, default `true`) is on, registry read permissions
+(`ecr:GetAuthorizationToken`, `ecr:BatchGetImage`, `ecr:GetDownloadUrlForLayer`) are required regardless of annotation.
+Setting it to `false` needs only SQS permissions, logs a warning and trusts the queue.
+Enabling label annotation additionally requires labels from the build. Missing labels do not stop
 the tag update; only available context is included.
 
 ### Labels are untrusted input
