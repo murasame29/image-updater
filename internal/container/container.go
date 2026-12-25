@@ -11,8 +11,10 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	awssqs "github.com/aws/aws-sdk-go-v2/service/sqs"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"go.uber.org/dig"
 
 	application "github.com/murasame29/image-updater/internal/application/updater"
@@ -108,10 +110,24 @@ func provideMessageRenderer(file ruleset.FileConfig) (*application.MessageRender
 // Reading the metadata is the OCI distribution API, which every registry serves,
 // so a new registry only brings its own authentication: build an oci.Client with
 // that authenticator and add it to the map.
-func provideMetadataResolver(awsCfg aws.Config) model.MetadataResolver {
+func provideMetadataResolver(cfg config.Config, awsCfg aws.Config) model.MetadataResolver {
 	return registry.NewRouter(map[model.RegistryKind]model.MetadataResolver{
-		ecradapter.Kind: oci.NewClient(ecradapter.NewAuthenticator(ecr.NewFromConfig(awsCfg))),
+		ecradapter.Kind: oci.NewClient(ecradapter.NewAuthenticator(ecrTokenAPIs(awsCfg, cfg.AWS.RegistryRoleARNs))),
 	})
+}
+
+// ecrTokenAPIs builds the token client of each registry in its own region and,
+// for an account with a configured role, with that role's credentials.
+func ecrTokenAPIs(awsCfg aws.Config, roleARNs map[string]string) ecradapter.TokenAPIFactory {
+	return func(account, region string) ecradapter.TokenAPI {
+		registryCfg := awsCfg.Copy()
+		registryCfg.Region = region
+		if roleARN, ok := roleARNs[account]; ok {
+			registryCfg.Credentials = aws.NewCredentialsCache(stscreds.NewAssumeRoleProvider(sts.NewFromConfig(awsCfg), roleARN))
+		}
+
+		return ecr.NewFromConfig(registryCfg)
+	}
 }
 
 func provideKustomizePatcher(cfg config.Config) kustomize.Patcher {

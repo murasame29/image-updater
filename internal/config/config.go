@@ -102,6 +102,10 @@ type AWS struct {
 	WaitTime int32 `env:"AWS_QUEUE_WAIT_TIME" envDefault:"20"`
 	// MaxMessages is how many messages one receive may return.
 	MaxMessages int32 `env:"AWS_QUEUE_MAX_MESSAGES" envDefault:"10"`
+	// RegistryRoleARNs maps an account ID onto the role assumed to read that
+	// account's registries. An account that is not listed is read with the
+	// ambient credentials.
+	RegistryRoleARNs map[string]string `env:"AWS_REGISTRY_ROLE_ARNS" envKeyValSeparator:"="`
 }
 
 // Load reads the configuration, failing on a missing required value so a

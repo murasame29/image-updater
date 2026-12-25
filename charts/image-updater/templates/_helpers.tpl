@@ -58,3 +58,12 @@ app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- printf "%s:%s" .Values.image.repository (required "Chart.appVersion or image.tag is required when image.digest is empty" (default .Chart.AppVersion .Values.image.tag)) }}
 {{- end }}
 {{- end }}
+
+{{/* AWS_REGISTRY_ROLE_ARNS value: account=roleARN pairs joined by commas, in key order. */}}
+{{- define "image-updater.registryRoleARNs" -}}
+{{- $pairs := list }}
+{{- range $account, $role := . }}
+{{- $pairs = append $pairs (printf "%s=%s" $account $role) }}
+{{- end }}
+{{- join "," $pairs }}
+{{- end }}

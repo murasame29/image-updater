@@ -183,7 +183,12 @@
         "queueURI": {"type": "string", "minLength": 1},
         "queueWaitTime": {"type": "integer", "minimum": 1, "maximum": 20},
         "queueVisibilityTimeout": {"type": "integer", "minimum": 1, "maximum": 43200},
-        "queueMaxMessages": {"type": "integer", "minimum": 1, "maximum": 10}
+        "queueMaxMessages": {"type": "integer", "minimum": 1, "maximum": 10},
+        "registryRoleARNs": {
+          "type": "object",
+          "propertyNames": {"pattern": "^[0-9]{12}$"},
+          "additionalProperties": {"type": "string", "pattern": "^arn:aws:iam::[0-9]{12}:role/.+$"}
+        }
       }
     },
     "github": {

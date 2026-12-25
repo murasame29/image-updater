@@ -3,6 +3,7 @@ package ecr
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,53 +31,85 @@ type TokenAPI interface {
 	GetAuthorizationToken(ctx context.Context, params *ecr.GetAuthorizationTokenInput, optFns ...func(*ecr.Options)) (*ecr.GetAuthorizationTokenOutput, error)
 }
 
-// Authenticator exchanges the ambient AWS credentials for an ECR authorization
-// token and reuses it until it is close to expiry, so a burst of pushes does not
-// turn into a burst of GetAuthorizationToken calls.
-type Authenticator struct {
-	api TokenAPI
-	now func() time.Time
+// TokenAPIFactory returns the client that issues tokens for the registry of
+// account in region.
+//
+// An ECR token only works in the region that issued it, and reading another
+// account's repositories needs credentials of that account unless every
+// repository carries a policy for the caller, so one client cannot serve every
+// registry.
+type TokenAPIFactory func(account, region string) TokenAPI
 
-	mu        sync.Mutex
+type cachedToken struct {
 	token     string
 	expiresAt time.Time
 }
 
-// NewAuthenticator builds an authenticator on top of api.
-func NewAuthenticator(api TokenAPI) *Authenticator {
-	return &Authenticator{api: api, now: time.Now}
+// Authenticator exchanges AWS credentials for an ECR authorization token per
+// registry and reuses it until it is close to expiry, so a burst of pushes does
+// not turn into a burst of GetAuthorizationToken calls.
+type Authenticator struct {
+	apis TokenAPIFactory
+	now  func() time.Time
+
+	mu     sync.Mutex
+	tokens map[string]cachedToken
 }
 
-// AuthHeader returns the Authorization header value for any repository of the
-// registry. ECR scopes the token by IAM, not by repository, so the reference is
-// not used.
-func (a *Authenticator) AuthHeader(ctx context.Context, _ model.ImageReference) (string, error) {
+// NewAuthenticator builds an authenticator that asks apis for the client of
+// each registry.
+func NewAuthenticator(apis TokenAPIFactory) *Authenticator {
+	return &Authenticator{apis: apis, now: time.Now, tokens: make(map[string]cachedToken)}
+}
+
+// AuthHeader returns the Authorization header value for the registry of ref.
+// ECR scopes the token by IAM, not by repository, so only the host matters.
+func (a *Authenticator) AuthHeader(ctx context.Context, ref model.ImageReference) (string, error) {
+	account, region, err := parseHost(ref.Host)
+	if err != nil {
+		return "", err
+	}
+
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	if a.token != "" && a.now().Before(a.expiresAt) {
-		return basic(a.token), nil
+	if cached, ok := a.tokens[ref.Host]; ok && a.now().Before(cached.expiresAt) {
+		return basic(cached.token), nil
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, tokenAPITimeout)
 	defer cancel()
 
-	output, err := a.api.GetAuthorizationToken(ctx, &ecr.GetAuthorizationTokenInput{})
+	output, err := a.apis(account, region).GetAuthorizationToken(ctx, &ecr.GetAuthorizationTokenInput{})
 	if err != nil {
-		return "", fmt.Errorf("failed to get an ECR authorization token: %w", err)
+		return "", fmt.Errorf("failed to get an ECR authorization token for %s: %w", ref.Host, err)
 	}
 
 	if len(output.AuthorizationData) == 0 || output.AuthorizationData[0].AuthorizationToken == nil {
-		return "", fmt.Errorf("ECR returned no authorization data")
+		return "", fmt.Errorf("ECR returned no authorization data for %s", ref.Host)
 	}
 
-	a.token = aws.ToString(output.AuthorizationData[0].AuthorizationToken)
-	a.expiresAt = a.now().Add(tokenFallbackTTL)
+	cached := cachedToken{
+		token:     aws.ToString(output.AuthorizationData[0].AuthorizationToken),
+		expiresAt: a.now().Add(tokenFallbackTTL),
+	}
 	if expiry := output.AuthorizationData[0].ExpiresAt; expiry != nil {
-		a.expiresAt = expiry.Add(-tokenSkew)
+		cached.expiresAt = expiry.Add(-tokenSkew)
+	}
+	a.tokens[ref.Host] = cached
+
+	return basic(cached.token), nil
+}
+
+// parseHost is the inverse of Host.
+func parseHost(host string) (account, region string, err error) {
+	parts := strings.Split(host, ".")
+	if len(parts) != 6 || parts[0] == "" || parts[1] != "dkr" || parts[2] != "ecr" || parts[3] == "" ||
+		parts[4] != "amazonaws" || parts[5] != "com" {
+		return "", "", fmt.Errorf("%q is not an ECR registry host", host)
 	}
 
-	return basic(a.token), nil
+	return parts[0], parts[3], nil
 }
 
 // basic builds the header value. The ECR token is already the base64 of
