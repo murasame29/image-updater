@@ -23,10 +23,11 @@ PR messageは`config.yaml`で設定する。
 - manifest repositoryへpushできるGitHub App
   - `contents: write`
   - `pull_requests: write`
-- label注釈を有効にする場合のみregistry read権限
+- registry read権限（event検証（既定で有効）とlabel注釈で必要）
   - `ecr:GetAuthorizationToken`
   - `ecr:BatchGetImage`
   - `ecr:GetDownloadUrlForLayer`
+  - SQS権限のみの構成から移行する場合は、上記を付与するか`EVENT_VERIFICATION_ENABLED=false`にする（警告logが出て、queueに書ける者なら誰でもPRを起こせる）
   - 別accountのregistryを読む場合は、`AWS_REGISTRY_ROLE_ARNS`で指定したroleに上記の権限を付け、そのroleへの`sts:AssumeRole`を許可する
 
 ## 環境変数
@@ -42,6 +43,7 @@ PR messageは`config.yaml`で設定する。
 | `GITHUB_AUTHOR_EMAIL` | string | No | `{GITHUB_USERNAME}@users.noreply.github.com` | commit author email |
 | `GITHUB_BASE_BRANCH` | string | No | `main` | PRのbase branch |
 | `IMAGE_LABEL_ANNOTATION_ENABLED` | bool | No | `false` | [labelによる注釈](#labelによる注釈)を有効にする |
+| `EVENT_VERIFICATION_ENABLED` | bool | No | `true` | pushされたtagがeventのdigestを指すことをregistryで確認する。`false`ならSQS権限のみで動くがqueueを信頼する |
 | `IMAGE_MANIFEST_INDENT` | int（2-9） | No | `2` | metadata comment block内のYAML indent幅 |
 | `LOG_LEVEL` | `debug` / `info` / `warn` / `error` | No | `info` | log level |
 | `INTERVAL` | duration | No | `10s` | SQS受信loop間の追加待機時間。registry tag polling間隔ではない。最小遅延なら`0s` |

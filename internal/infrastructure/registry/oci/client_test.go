@@ -93,6 +93,33 @@ func TestClient_Resolve(t *testing.T) {
 	}, requests)
 }
 
+func TestClient_ResolveReadsThePinnedDigestNotTheTag(t *testing.T) {
+	t.Parallel()
+
+	manifestBody := fmt.Sprintf(
+		`{"mediaType":%q,"config":{"digest":%q,"size":1000},"layers":[{"size":1}]}`,
+		mediaTypeOCIManifest, configDigest)
+
+	var requests []string
+	client, host := newTestClient(t, staticAuth{header: "Basic x"}, func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.Path)
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/manifests/"+imageDigest):
+			fmt.Fprint(w, manifestBody)
+		case strings.HasSuffix(r.URL.Path, "/blobs/"+configDigest):
+			fmt.Fprint(w, configBlob)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	_, err := client.Resolve(context.Background(), model.ImageReference{
+		Kind: model.RegistryECR, Host: host, Repository: "apps/samples/app", Tag: "abc1234", Digest: imageDigest,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "/v2/apps/samples/app/manifests/"+imageDigest, requests[0])
+}
+
 func TestClient_ResolveFollowsAnImageIndex(t *testing.T) {
 	t.Parallel()
 

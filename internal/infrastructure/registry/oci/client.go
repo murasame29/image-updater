@@ -134,7 +134,7 @@ func (c *Client) Resolve(ctx context.Context, ref model.ImageReference) (model.I
 		return model.ImageMetadata{}, fmt.Errorf("failed to authenticate against %s: %w", ref.Host, err)
 	}
 
-	manifest, err := c.manifest(ctx, ref, header, ref.Tag)
+	manifest, err := c.manifest(ctx, ref, header, ref.ManifestReference())
 	if err != nil {
 		return model.ImageMetadata{}, err
 	}

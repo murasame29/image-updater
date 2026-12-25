@@ -23,10 +23,11 @@ Examples:
 - A GitHub App that can push to the manifest repository
   - `contents: write`
   - `pull_requests: write`
-- Registry read permissions only when label annotations are enabled
+- Registry read permissions, needed by event verification (on by default) and by label annotations
   - `ecr:GetAuthorizationToken`
   - `ecr:BatchGetImage`
   - `ecr:GetDownloadUrlForLayer`
+  - Upgrading from a setup that only had SQS permissions: grant these, or set `EVENT_VERIFICATION_ENABLED=false` (a warning is logged and any queue writer can then trigger a pull request)
   - To read another account's registry, grant these to the role named in `AWS_REGISTRY_ROLE_ARNS` and allow `sts:AssumeRole` on it
 
 ## Environment variables
@@ -42,6 +43,7 @@ Examples:
 | `GITHUB_AUTHOR_EMAIL` | string | No | `{GITHUB_USERNAME}@users.noreply.github.com` | Commit author email |
 | `GITHUB_BASE_BRANCH` | string | No | `main` | Pull request base branch |
 | `IMAGE_LABEL_ANNOTATION_ENABLED` | bool | No | `false` | Enables [label annotations](#label-annotations) |
+| `EVENT_VERIFICATION_ENABLED` | bool | No | `true` | Confirms with the registry that the pushed tag points at the event's digest. `false` needs only SQS permissions but trusts the queue |
 | `IMAGE_MANIFEST_INDENT` | int (2-9) | No | `2` | YAML indentation inside the metadata comment block |
 | `LOG_LEVEL` | `debug` / `info` / `warn` / `error` | No | `info` | Log level |
 | `INTERVAL` | duration | No | `10s` | Extra delay between SQS receive loops. This is not a registry tag polling interval. Use `0s` for minimum latency |

@@ -73,6 +73,10 @@ type App struct {
 	// Off by default. It needs the build pipeline to attach the labels and read
 	// access to the registry, and neither can be assumed.
 	ImageLabelAnnotation bool `env:"IMAGE_LABEL_ANNOTATION_ENABLED" envDefault:"false"`
+	// EventVerification checks every event against the registry before a pull
+	// request is opened. Turning it off lets a queue-only IAM policy work but
+	// trusts whoever can write to the queue.
+	EventVerification bool `env:"EVENT_VERIFICATION_ENABLED" envDefault:"true"`
 	// ImageManifestIndent is the indent of the YAML inside the managed metadata
 	// comment block. It only affects that block: the rest of the manifest is
 	// edited line by line and keeps the style it already had.

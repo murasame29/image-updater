@@ -46,6 +46,8 @@ settings:
   concurrency: 10
   shutdownTimeoutSeconds: 30
   imageLabelAnnotationEnabled: false
+  # Needs registry read access; false allows SQS-only IAM but trusts the queue.
+  eventVerificationEnabled: true
   imageManifestIndent: 2
 
 serviceAccount:

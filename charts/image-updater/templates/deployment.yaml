@@ -84,6 +84,8 @@ spec:
               value: {{ printf "%ds" (.Values.settings.shutdownTimeoutSeconds | int) | quote }}
             - name: IMAGE_LABEL_ANNOTATION_ENABLED
               value: {{ .Values.settings.imageLabelAnnotationEnabled | quote }}
+            - name: EVENT_VERIFICATION_ENABLED
+              value: {{ .Values.settings.eventVerificationEnabled | quote }}
             - name: IMAGE_MANIFEST_INDENT
               value: {{ .Values.settings.imageManifestIndent | quote }}
             {{- with .Values.extraEnv }}

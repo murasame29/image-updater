@@ -148,6 +148,17 @@ func (r *countingResolver) Resolve(context.Context, model.ImageReference) (model
 	return r.metadata, nil
 }
 
+// recordingResolver records the reference it was asked for.
+type recordingResolver struct {
+	metadata model.ImageMetadata
+	refs     []model.ImageReference
+}
+
+func (r *recordingResolver) Resolve(_ context.Context, ref model.ImageReference) (model.ImageMetadata, error) {
+	r.refs = append(r.refs, ref)
+	return r.metadata, nil
+}
+
 func testRuleSet(t *testing.T) model.RuleSet {
 	t.Helper()
 
@@ -780,4 +791,27 @@ func TestValidateBranchFollowsCheckRefFormat(t *testing.T) {
 		require.Error(t, validateBranch(branch), branch)
 	}
 	require.NoError(t, validateBranch("image_updater_app_dev_v1.2.3_abcdef"))
+}
+
+func TestService_HandleReadsMetadataByTheVerifiedDigest(t *testing.T) {
+	t.Parallel()
+
+	const digest = "sha256:aaaa"
+	resolver := &recordingResolver{metadata: testMetadata()}
+	service, _, _ := newAnnotatingService(t, resolver)
+
+	event := testPushEvent(testTag)
+	event.Digest = digest
+	require.NoError(t, service.Handle(context.Background(), event))
+
+	require.NotEmpty(t, resolver.refs)
+	assert.Equal(t, digest, resolver.refs[0].Digest)
+}
+
+func TestService_HandleWithoutDigestResolverSkipsVerification(t *testing.T) {
+	t.Parallel()
+
+	service, repository, _ := newService(t, nil)
+	require.NoError(t, service.Handle(context.Background(), testPushEvent(testTag)))
+	assert.Len(t, repository.pullRequests, 1)
 }

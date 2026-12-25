@@ -128,6 +128,7 @@ jobs:
           assert_env CONCURRENCY '"10"'
           assert_env SHUTDOWN_TIMEOUT '"30s"'
           assert_env IMAGE_LABEL_ANNOTATION_ENABLED '"false"'
+          assert_env EVENT_VERIFICATION_ENABLED '"true"'
           assert_env IMAGE_MANIFEST_INDENT '"2"'
 
           grep --after-context=10 -- '- name: github-private-key' "${inline_manifest}" \

@@ -522,6 +522,7 @@ func (s *Service) imageLabels(ctx context.Context, event model.ImagePushEvent) m
 	}
 
 	ref := event.Reference()
+	ref.Digest = event.Digest
 
 	metadata, err := s.resolver.Resolve(ctx, ref)
 	if err != nil {

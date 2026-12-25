@@ -166,3 +166,15 @@ func TestLogLevelToSlog(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadEventVerification(t *testing.T) {
+	setEnv(t, required)
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.True(t, cfg.App.EventVerification, "verification is on by default")
+
+	t.Setenv("EVENT_VERIFICATION_ENABLED", "false")
+	cfg, err = Load()
+	require.NoError(t, err)
+	assert.False(t, cfg.App.EventVerification)
+}

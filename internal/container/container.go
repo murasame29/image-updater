@@ -8,6 +8,7 @@ package container
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
@@ -182,7 +183,9 @@ func provideService(
 	messages *application.MessageRenderer,
 ) (*application.Service, error) {
 	opts := []application.Option{application.WithImageLabelAnnotation(cfg.App.ImageLabelAnnotation)}
-	if digests, ok := resolver.(model.DigestResolver); ok {
+	if !cfg.App.EventVerification {
+		slog.Warn("event verification is disabled: events are trusted without checking the registry")
+	} else if digests, ok := resolver.(model.DigestResolver); ok {
 		opts = append(opts, application.WithDigestResolver(digests))
 	}
 

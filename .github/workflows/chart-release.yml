@@ -258,7 +258,7 @@ jobs:
             echo "unexpected number of matching chart assets: ${asset_count}" >&2
             exit 1
           fi
-          helm package "${CHART_PATH}" --destination "${RUNNER_TEMP}"
+          bash hack/package_chart.sh "${CHART_PATH}" "${RUNNER_TEMP}"
 
           bash hack/check_chart_package.sh \
             "${RUNNER_TEMP}/${ASSET_NAME}" \
